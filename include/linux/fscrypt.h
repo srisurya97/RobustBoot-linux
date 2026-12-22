@@ -1132,4 +1132,15 @@ static inline void fscrypt_finalize_bounce_page(struct page **pagep)
 	}
 }
 
+/*
+ * Whether dm-default-key below the file system must leave this file's blocks
+ * alone: its contents are encrypted with a key of their own. True as well when
+ * the raw blocks are moved without that key.
+ */
+static inline bool fscrypt_inode_should_skip_default_key(const struct inode *inode)
+{
+	return IS_ENABLED(CONFIG_FS_ENCRYPTION) && IS_ENABLED(CONFIG_DM_DEFAULT_KEY) &&
+	       IS_ENCRYPTED(inode) && S_ISREG(inode->i_mode);
+}
+
 #endif	/* _LINUX_FSCRYPT_H */

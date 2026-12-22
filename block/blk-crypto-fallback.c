@@ -181,6 +181,8 @@ static struct bio *blk_crypto_alloc_enc_bio(struct bio *bio_src,
 			GFP_NOIO, &enc_bio_set);
 	if (bio_flagged(bio_src, BIO_REMAPPED))
 		bio_set_flag(bio, BIO_REMAPPED);
+	if (bio_flagged(bio_src, BIO_SKIP_DEFAULT_KEY))
+		bio_set_flag(bio, BIO_SKIP_DEFAULT_KEY);
 	bio->bi_private		= bio_src;
 	bio->bi_end_io		= blk_crypto_fallback_encrypt_endio;
 	bio->bi_ioprio		= bio_src->bi_ioprio;

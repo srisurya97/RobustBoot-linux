@@ -112,3 +112,4 @@ endif
 ifeq ($(CONFIG_DM_AUDIT),y)
 dm-mod-objs			+= dm-audit.o
 endif
+obj-$(CONFIG_DM_DEFAULT_KEY)	+= dm-default-key.o

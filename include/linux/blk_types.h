@@ -322,6 +322,7 @@ enum {
 	BIO_REMAPPED,
 	BIO_ZONE_WRITE_PLUGGING, /* bio handled through zone write plugging */
 	BIO_EMULATES_ZONE_APPEND, /* bio emulates a zone append operation */
+	BIO_SKIP_DEFAULT_KEY,	/* contents of an encrypted file: dm-default-key leaves it alone */
 	BIO_FLAG_LAST
 };
 
