@@ -7,6 +7,7 @@
  */
 
 #include <linux/clk.h>
+#include <linux/bits.h>
 #include <linux/clk-provider.h>
 #include <linux/kernel.h>
 #include <linux/platform_device.h>
@@ -16,6 +17,11 @@
 
 #include "clk-pll.h"
 #include "clk-regmap.h"
+
+#define A53PLL_MODE_ON		GENMASK(2, 0)
+#define A53PLL_CONFIG_CTL	0x10
+#define A53PLL_MAIN_OUTPUT	BIT(0)
+#define A53PLL_OUTPUTS		GENMASK(3, 0)
 
 static const struct pll_freq_tbl a53pll_freq[] = {
 	{  998400000, 52, 0x0, 0x1, 0 },
@@ -93,6 +99,7 @@ static int qcom_a53pll_probe(struct platform_device *pdev)
 	void __iomem *base;
 	struct clk_init_data init = { };
 	int ret;
+	u32 mode, cfg;
 
 	pll = devm_kzalloc(dev, sizeof(*pll), GFP_KERNEL);
 	if (!pll)
@@ -118,6 +125,24 @@ static int qcom_a53pll_probe(struct platform_device *pdev)
 	if (!pll->freq_tbl) {
 		/* Fall on a53pll_freq if no freq_tbl is found from OPP */
 		pll->freq_tbl = a53pll_freq;
+	}
+
+	/*
+	 * A PLL that the bootloader never used has no output enabled: it would
+	 * lock, and the cluster switched to it would stop. Set it up here.
+	 */
+	ret = regmap_read(regmap, pll->mode_reg, &mode);
+	if (ret)
+		return ret;
+	ret = regmap_read(regmap, A53PLL_CONFIG_CTL, &cfg);
+	if (ret)
+		return ret;
+	if (!(mode & A53PLL_MODE_ON) && !(cfg & A53PLL_MAIN_OUTPUT)) {
+		dev_info(dev, "not set up by the bootloader (config %#x)\n", cfg);
+		regmap_write(regmap, pll->l_reg, pll->freq_tbl[0].l);
+		regmap_write(regmap, pll->m_reg, 0);
+		regmap_write(regmap, pll->n_reg, 1);
+		regmap_write(regmap, A53PLL_CONFIG_CTL, A53PLL_OUTPUTS);
 	}
 
 	/* Use an unique name by appending @unit-address */
