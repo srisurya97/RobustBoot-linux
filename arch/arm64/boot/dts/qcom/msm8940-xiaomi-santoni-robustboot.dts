@@ -1,0 +1,8 @@
+// SPDX-License-Identifier: BSD-3-Clause
+#include "msm8940-xiaomi-santoni.dts"
+#include "msm8940-robustboot.dtsi"
+
+/ {
+	/* the bootloader chooses the tree by these, as in the Android kernel's */
+	qcom,pmic-id = <0x10019 0x10011 0x0 0x0>;
+};

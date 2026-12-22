@@ -1,0 +1,3 @@
+// SPDX-License-Identifier: BSD-3-Clause
+#include "msm8940-xiaomi-ugg.dts"
+#include "msm8940-robustboot.dtsi"

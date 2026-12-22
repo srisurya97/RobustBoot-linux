@@ -1,0 +1,37 @@
+// SPDX-License-Identifier: BSD-3-Clause
+/*
+ * RobustBoot (recovery and boot menu), started by the phone's own bootloader:
+ * draws into the bootloader's framebuffer, uses no other processor.
+ */
+
+/ {
+	reserved-memory {
+		/* same place and sizes as the Android 4.19 kernel: each can read the other's log */
+		ramoops@b0000000 {
+			compatible = "ramoops";
+			reg = <0x0 0xb0000000 0x0 0x800000>;
+			record-size = <0x200000>;
+			console-size = <0x200000>;
+			pmsg-size = <0x200000>;
+		};
+	};
+};
+
+&framebuffer0 {
+	status = "okay";
+};
+
+&adsp { status = "disabled"; };
+&apr { status = "disabled"; };
+&gpu { status = "disabled"; };
+&ipa { status = "disabled"; };
+&lpass_codec { status = "disabled"; };
+&mdss { status = "disabled"; };
+&mdss_dsi0 { status = "disabled"; };
+&mdss_dsi0_phy { status = "disabled"; };
+&memshare { status = "disabled"; };
+&modem { status = "disabled"; };
+&sound { status = "disabled"; };
+&venus { status = "disabled"; };
+&wcd_codec { status = "disabled"; };
+&wcnss { status = "disabled"; };
