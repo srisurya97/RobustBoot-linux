@@ -51,6 +51,8 @@ static int qcom_apcs_msm8916_clk_probe(struct platform_device *pdev)
 	struct regmap *regmap;
 	struct clk_init_data init = { };
 	int ret = -ENODEV;
+	unsigned int i;
+	u32 cfg, src;
 
 	regmap = dev_get_regmap(parent, NULL);
 	if (!regmap) {
@@ -88,6 +90,38 @@ static int qcom_apcs_msm8916_clk_probe(struct platform_device *pdev)
 		if (ret != -EPROBE_DEFER)
 			dev_err(dev, "failed to get clk: %d\n", ret);
 		return ret;
+	}
+
+	/*
+	 * Some bootloaders leave the cluster they do not run on at the crystal
+	 * (source 0). That is no parent here: the rate would read as 0 and
+	 * cpufreq would give up, leaving its CPUs at 19.2 MHz. Start such a
+	 * cluster from the safe configuration instead.
+	 */
+	ret = regmap_read(regmap, a53cc->reg_offset + 0x4, &cfg);
+	if (ret)
+		return ret;
+	src = (cfg >> a53cc->src_shift) & (BIT(a53cc->src_width) - 1);
+	for (i = 0; i < ARRAY_SIZE(gpll0_a53cc_map); i++)
+		if (src == gpll0_a53cc_map[i])
+			break;
+	if (i == ARRAY_SIZE(gpll0_a53cc_map)) {
+		dev_info(dev, "%s: source %u, moving to the safe rate\n",
+			 init.name, src);
+		/* not mux_div_set_src_div(): it needs the registered clock */
+		cfg &= ~(((BIT(a53cc->src_width) - 1) << a53cc->src_shift) |
+			 ((BIT(a53cc->hid_width) - 1) << a53cc->hid_shift));
+		cfg |= (4 << a53cc->src_shift) | (3 << a53cc->hid_shift);
+		ret = regmap_write(regmap, a53cc->reg_offset + 0x4, cfg);
+		if (!ret)
+			ret = regmap_update_bits(regmap, a53cc->reg_offset,
+						 BIT(0), BIT(0));
+		if (!ret)
+			ret = regmap_read_poll_timeout_atomic(regmap,
+						a53cc->reg_offset, cfg,
+						!(cfg & BIT(0)), 1, 500);
+		if (ret)
+			return ret;
 	}
 
 	a53cc->clk_nb.notifier_call = a53cc_notifier_cb;
