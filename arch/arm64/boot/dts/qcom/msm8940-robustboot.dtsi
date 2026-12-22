@@ -5,6 +5,16 @@
  */
 
 / {
+	/* Android's Keymaster, to open /data; the crypto engine is TrustZone's */
+	qseecom {
+		compatible = "robustboot,qseecom";
+		clocks = <&gcc GCC_CRYPTO_CLK>, <&gcc GCC_CRYPTO_AHB_CLK>,
+			 <&gcc GCC_CRYPTO_AXI_CLK>;
+		clock-names = "core", "iface", "bus";
+		assigned-clocks = <&gcc CRYPTO_CLK_SRC>;
+		assigned-clock-rates = <100000000>;
+	};
+
 	reserved-memory {
 		/* same place and sizes as the Android 4.19 kernel: each can read the other's log */
 		ramoops@b0000000 {

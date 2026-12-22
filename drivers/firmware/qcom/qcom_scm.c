@@ -2282,6 +2282,30 @@ int qcom_scm_qseecom_app_send(u32 app_id, void *req, size_t req_size,
 }
 EXPORT_SYMBOL_GPL(qcom_scm_qseecom_app_send);
 
+#ifdef CONFIG_QCOM_QSEECOM_DEV
+/**
+ * qcom_scm_qseecom_raw() - One QSEECOM call as it is, for /dev/qseecom.
+ *
+ * The caller serializes commands and handles incomplete ones (listeners).
+ */
+int qcom_scm_qseecom_raw(u32 owner, u32 svc, u32 cmd, u32 arginfo,
+			 const u64 *args, u32 res[3])
+{
+	struct qcom_scm_desc desc = {
+		.owner = owner, .svc = svc, .cmd = cmd, .arginfo = arginfo,
+	};
+	struct qcom_scm_res scm_res = {};
+	int i, ret;
+
+	for (i = 0; i < (arginfo & 0xf) && i < MAX_QCOM_SCM_ARGS; i++)
+		desc.args[i] = args[i];
+	ret = qcom_scm_call(__scm->dev, &desc, &scm_res);
+	for (i = 0; i < 3; i++)
+		res[i] = scm_res.result[i];
+	return ret;
+}
+#endif
+
 /*
  * We do not yet support re-entrant calls via the qseecom interface. To prevent
  + any potential issues with this, only allow validated machines for now.
