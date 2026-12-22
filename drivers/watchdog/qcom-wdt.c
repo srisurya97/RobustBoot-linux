@@ -290,7 +290,7 @@ static int qcom_wdt_probe(struct platform_device *pdev)
 	 * might use different ones and set running bit
 	 * to inform the WDT subsystem to ping the WDT
 	 */
-	if (qcom_wdt_is_running(&wdt->wdd)) {
+	if (qcom_wdt_is_running(&wdt->wdd) || IS_ENABLED(CONFIG_QCOM_WDT_START_AT_BOOT)) {
 		qcom_wdt_start(&wdt->wdd);
 		set_bit(WDOG_HW_RUNNING, &wdt->wdd.status);
 	}
@@ -344,7 +344,16 @@ static struct platform_driver qcom_watchdog_driver = {
 		.pm		= &qcom_wdt_pm_ops,
 	},
 };
+#ifdef CONFIG_QCOM_WDT_START_AT_BOOT
+/* before the drivers that may hang */
+static int __init qcom_wdt_early_init(void)
+{
+	return platform_driver_register(&qcom_watchdog_driver);
+}
+arch_initcall(qcom_wdt_early_init);
+#else
 module_platform_driver(qcom_watchdog_driver);
+#endif
 
 MODULE_DESCRIPTION("QCOM KPSS Watchdog Driver");
 MODULE_LICENSE("GPL v2");

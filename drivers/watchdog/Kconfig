@@ -881,6 +881,15 @@ config TEGRA_WATCHDOG
 	  To compile this driver as a module, choose M here: the
 	  module will be called tegra_wdt.
 
+config QCOM_WDT_START_AT_BOOT
+	bool "Start the QCOM watchdog when its driver starts"
+	depends on QCOM_WDT=y
+	help
+	  The kernel feeds the watchdog until a program opens it. A kernel
+	  that hangs then restarts the device, without waiting for a program
+	  to start the watchdog first. Useful on devices without a serial
+	  console.
+
 config QCOM_WDT
 	tristate "QCOM watchdog"
 	depends on HAS_IOMEM
