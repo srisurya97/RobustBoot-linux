@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: BSD-3-Clause
 /*
  * RobustBoot (recovery and boot menu), started by the phone's own bootloader:
- * draws into the bootloader's framebuffer, uses no other processor.
+ * draws into the bootloader's framebuffer; of the other processors only Wi-Fi's runs.
  */
 
 / {
@@ -34,4 +34,3 @@
 &sound { status = "disabled"; };
 &venus { status = "disabled"; };
 &wcd_codec { status = "disabled"; };
-&wcnss { status = "disabled"; };
