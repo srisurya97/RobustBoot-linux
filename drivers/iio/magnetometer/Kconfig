@@ -151,14 +151,16 @@ config MMC5633
 	  To compile this driver as a module, choose M here: the module
 	  will be called mmc5633
 
-config IIO_QCOM_SMGR_MAG
-	tristate "Qualcomm SSC Sensor Manager Magnetometer"
-	depends on IIO_QCOM_SMGR
-	select IIO_BUFFER
-	select IIO_KFIFO_BUF
+config MMC5983
+	tristate "MEMSIC MMC5983 3-axis magnetic sensor"
+	depends on I2C
+	select REGMAP_I2C
 	help
-	  Say yes here to get support for magnetometers connected to a Qualcomm
-	  Snapdragon Sensor Core and accessed through its Sensor Manager service.
+	  Say yes here to build support for the MEMSIC MMC5983 3-axis
+	  magnetic sensor.
+
+	  To compile this driver as a module, choose M here: the module
+	  will be called mmc5983
 
 config IIO_ST_MAGN_3AXIS
 	tristate "STMicroelectronics magnetometers 3-Axis Driver"
@@ -206,6 +208,28 @@ config INFINEON_TLV493D
 	  This driver can also be compiled as a module.
 	  To compile this driver as a module, choose M here: the module
 	  will be called tlv493d.
+
+config QMC5883L
+	tristate "QST QMC5883L 3-Axis Magnetic Sensor"
+	depends on I2C
+	select REGMAP_I2C
+	help
+	  Say Y here to add support driver for QST QMC5883L 3-Axis
+	  Magnetic Sensor.
+
+	  To compile this driver as a module, choose M here: the
+	  module will be called qmc5883l.
+
+config QMC6308
+	tristate "QST QMC6308 3-Axis Magnetic Sensor"
+	depends on I2C
+	select REGMAP_I2C
+	help
+	  Say Y here to add support for the QST QMC6308 3-Axis
+	  Magnetic Sensor.
+
+	  To compile this driver as a module, choose M here: the
+	  module will be called qmc6308.
 
 config SENSORS_HMC5843
 	tristate

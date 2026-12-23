@@ -1,6 +1,9 @@
 // SPDX-License-Identifier: BSD-3-Clause
 /*
  * Copyright (c) 2023, Dang Huynh <danct12@riseup.net>
+ *
+ * From msm89x7-mainline/linux (also by Barnabas Czeman), without what Linux has no
+ * driver or node for, and without display, sound, modem and camera.
  */
 
 /dts-v1/;
@@ -11,7 +14,7 @@
 #include "msm8940.dtsi"
 #include "pm8937.dtsi"
 #include "pmi8950.dtsi"
-#include "msm8937-qdsp6.dtsi"
+#include "pmi8950-charger.dtsi"
 
 / {
 	model = "Xiaomi Redmi 4X (santoni)";
@@ -25,14 +28,6 @@
 		serial0 = &blsp1_uart2;
 		mmc0 = &sdhc_1;
 		mmc1 = &sdhc_2;
-	};
-
-	headphones_switch: audio-switch {
-		compatible = "simple-audio-amplifier";
-		enable-gpios = <&tlmm 129 GPIO_ACTIVE_HIGH>;
-		sound-name-prefix = "Headphones Switch";
-		pinctrl-0 = <&headphones_switch_default>;
-		pinctrl-names = "default";
 	};
 
 	battery: battery {
@@ -110,18 +105,6 @@
 	};
 };
 
-&adsp {
-	status = "okay";
-};
-
-&adsp_mem {
-	status = "okay";
-};
-
-&apr {
-	status = "okay";
-};
-
 &blsp1_i2c2 {
 	status = "okay";
 
@@ -183,81 +166,6 @@
 	status = "okay";
 };
 
-&gps_mem {
-	status = "okay";
-};
-
-&gpu {
-	status = "okay";
-};
-
-&ipa {
-	status = "okay";
-};
-
-&lpass_codec{
-	status = "okay";
-};
-
-&mba_mem {
-	status = "okay";
-};
-
-&mdss {
-	status = "okay";
-};
-
-&mdss_dsi0 {
-	vdda-supply = <&pm8937_l2>;
-	vddio-supply = <&pm8937_l6>;
-
-	status = "okay";
-
-	panel@0 {
-		compatible = "xiaomi,santoni-panel";
-		reg = <0>;
-
-		reset-gpios = <&tlmm 60 GPIO_ACTIVE_LOW>;
-		backlight = <&pmi8950_wled>;
-
-		pinctrl-0 = <&panel_default>;
-		pinctrl-names = "default";
-
-		port {
-			panel_in: endpoint {
-				remote-endpoint = <&mdss_dsi0_out>;
-			};
-		};
-	};
-};
-
-&mdss_dsi0_out {
-	data-lanes = <0 1 2 3>;
-	remote-endpoint = <&panel_in>;
-};
-
-&mdss_dsi0_phy {
-	vddio-supply = <&pm8937_l6>;
-	qcom,dsi-phy-regulator-ldo-mode;
-
-	status = "okay";
-};
-
-&memshare {
-	status = "okay";
-};
-
-&modem {
-	mss-supply = <&pm8937_s1>;
-	pll-supply = <&pm8937_l7>;
-	status = "okay";
-};
-
-&mpss_mem {
-	reg = <0x0 0x86800000 0x0 0x5600000>;
-	status = "okay";
-};
-
 &pm8937_resin {
 	linux,code = <KEY_VOLUMEDOWN>;
 	status = "okay";
@@ -276,31 +184,6 @@
 &pmi8950_fg {
 	monitored-battery = <&battery>;
 	power-supplies = <&pmi8950_smbcharger>;
-	status = "okay";
-};
-
-&pmi8950_flash {
-	#address-cells = <1>;
-	#size-cells = <0>;
-	status = "okay";
-
-	led@0 {
-		reg = <0>;
-		function = LED_FUNCTION_FLASH;
-		color = <LED_COLOR_ID_WHITE>;
-		led-max-microamp = <200000>;
-		flash-max-microamp = <1000000>;
-		flash-max-timeout-us = <1280000>;
-	};
-};
-
-&pmi8950_haptics {
-	qcom,actuator-type = <HAP_TYPE_ERM>;
-	qcom,brake-pattern = <0x3 0x3 0x0 0x0>;
-	qcom,wave-play-rate-us = <5263>;
-	qcom,wave-shape = <HAP_WAVE_SQUARE>;
-	qcom,vmax-millivolt = <2700>;
-
 	status = "okay";
 };
 
@@ -465,29 +348,6 @@
 	clock-frequency = <32768>;
 };
 
-&sound {
-	model = "xiaomi-santoni";
-
-	aux-devs = <&headphones_switch>;
-	widgets =
-		"Headphone", "Headphones";
-	pin-switches = "Headphones";
-	audio-routing =
-		"Headphones", "Headphones Switch OUTL",
-		"Headphones", "Headphones Switch OUTR",
-		"Headphones Switch INL", "HPHL",
-		"Headphones Switch INR", "HPHR",
-		"AMIC1", "MIC BIAS External1",
-		"AMIC2", "MIC BIAS Internal2",
-		"AMIC3", "MIC BIAS External1",
-		"MM_DL1", "MultiMedia1 Playback",
-		"MM_DL3", "MultiMedia3 Playback",
-		"MM_DL4", "MultiMedia4 Playback",
-		"MultiMedia2 Capture", "MM_UL2";
-
-	status = "okay";
-};
-
 &tlmm {
 	gpio-reserved-ranges = <0 4>, <20 4>;
 
@@ -496,21 +356,6 @@
 		function = "gpio";
 		drive-strength = <2>;
 		bias-pull-up;
-	};
-
-	headphones_switch_default: headphones-switch-default-state {
-		pins = "gpio129";
-		function = "gpio";
-		drive-strength = <2>;
-		bias-disable;
-	};
-
-	panel_default: panel-default-state {
-		pins = "gpio60";
-		function = "gpio";
-		drive-strength = <8>;
-		bias-disable;
-		output-high;
 	};
 
 	sdc2_cd_default: sdc2-cd-default-state {
@@ -539,26 +384,6 @@
 	vdd-supply = <&pm8937_l2>;
 	vdda1p8-supply = <&pm8937_l7>;
 	vdda3p3-supply = <&pm8937_l13>;
-	status = "okay";
-};
-
-&venus {
-	status = "okay";
-};
-
-&venus_mem {
-	status = "okay";
-};
-
-&wcd_codec {
-	qcom,hphl-jack-type-normally-open;
-	qcom,mbhc-vthreshold-high = <75 225 450 510 540>;
-	qcom,mbhc-vthreshold-low = <25 200 325 500 530>;
-	qcom,micbias1-ext-cap;
-
-	vdd-cdc-io-supply = <&pm8937_l5>;
-	vdd-cdc-tx-rx-cx-supply = <&pm8937_s4>;
-	vdd-micbias-supply = <&pm8937_l13>;
 	status = "okay";
 };
 

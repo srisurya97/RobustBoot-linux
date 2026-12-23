@@ -290,8 +290,6 @@ static u32 vfe_src_pad_code(struct vfe_line *line, u32 sink_code,
 
 	switch (vfe->camss->res->version) {
 	case CAMSS_8x16:
-	case CAMSS_8x17:
-	case CAMSS_8x37:
 	case CAMSS_8x39:
 	case CAMSS_8x53:
 		switch (sink_code) {
@@ -345,6 +343,7 @@ static u32 vfe_src_pad_code(struct vfe_line *line, u32 sink_code,
 	case CAMSS_660:
 	case CAMSS_2290:
 	case CAMSS_6150:
+	case CAMSS_6350:
 	case CAMSS_7280:
 	case CAMSS_8x96:
 	case CAMSS_8250:
@@ -809,7 +808,7 @@ int vfe_put_output(struct vfe_line *line)
 	return 0;
 }
 
-static int vfe_disable_output(struct vfe_line *line)
+static void vfe_disable_output(struct vfe_line *line)
 {
 	struct vfe_device *vfe = to_vfe(line);
 	struct vfe_output *output = &line->output;
@@ -821,8 +820,6 @@ static int vfe_disable_output(struct vfe_line *line)
 		vfe->res->hw_ops->vfe_wm_stop(vfe, output->wm_idx[i]);
 	output->gen2.active_num = 0;
 	spin_unlock_irqrestore(&vfe->output_lock, flags);
-
-	return vfe_reset(vfe);
 }
 
 /*
@@ -834,21 +831,19 @@ static int vfe_disable_output(struct vfe_line *line)
 int vfe_disable(struct vfe_line *line)
 {
 	struct vfe_device *vfe = to_vfe(line);
-	int ret;
+	int ret = 0;
 
-	ret = vfe_disable_output(line);
-	if (ret)
-		goto error;
+	vfe_disable_output(line);
 
 	vfe_put_output(line);
 
 	mutex_lock(&vfe->stream_lock);
 
-	vfe->stream_count--;
+	if (--vfe->stream_count == 0)
+		ret = vfe_reset(vfe);
 
 	mutex_unlock(&vfe->stream_lock);
 
-error:
 	return ret;
 }
 
@@ -972,14 +967,13 @@ static int vfe_set_clock_rates(struct vfe_device *vfe)
 
 				if (j == VFE_LINE_PIX) {
 					tmp = pixel_clock[j];
-					tmp /= 2;
 				} else {
 					struct vfe_line *l = &vfe->line[j];
 
 					bpp = camss_format_get_bpp(l->formats,
 								   l->nformats,
 								   l->fmt[MSM_VFE_PAD_SINK].code);
-					tmp = pixel_clock[j] * bpp * 3 / 128;
+					tmp = pixel_clock[j] * bpp / 64;
 				}
 
 				if (min_rate < tmp)
@@ -1054,14 +1048,13 @@ static int vfe_check_clock_rates(struct vfe_device *vfe)
 
 				if (j == VFE_LINE_PIX) {
 					tmp = pixel_clock[j];
-					tmp /= 2;
 				} else {
 					struct vfe_line *l = &vfe->line[j];
 
 					bpp = camss_format_get_bpp(l->formats,
 								   l->nformats,
 								   l->fmt[MSM_VFE_PAD_SINK].code);
-					tmp = pixel_clock[j] * bpp * 3 / 128;
+					tmp = pixel_clock[j] * bpp / 64;
 				}
 
 				if (min_rate < tmp)
@@ -1079,14 +1072,13 @@ static int vfe_check_clock_rates(struct vfe_device *vfe)
 	return 0;
 }
 
-
 /*
- * vfe_power_on - Power on VFE power resources
+ * vfe_get - Power up and reset VFE module
  * @vfe: VFE Device
  *
  * Return 0 on success or a negative error code otherwise
  */
-int vfe_power_on(struct vfe_device *vfe)
+int vfe_get(struct vfe_device *vfe)
 {
 	int ret;
 
@@ -1109,6 +1101,16 @@ int vfe_power_on(struct vfe_device *vfe)
 					  vfe->camss->dev);
 		if (ret < 0)
 			goto error_pm_runtime_get;
+
+		ret = vfe_reset(vfe);
+		if (ret < 0)
+			goto error_reset;
+
+		vfe_reset_output_maps(vfe);
+
+		vfe_init_outputs(vfe);
+
+		vfe->res->hw_ops->hw_version(vfe);
 	} else {
 		ret = vfe_check_clock_rates(vfe);
 		if (ret < 0)
@@ -1119,6 +1121,9 @@ int vfe_power_on(struct vfe_device *vfe)
 	mutex_unlock(&vfe->power_lock);
 
 	return 0;
+
+error_reset:
+	camss_disable_clocks(vfe->nclocks, vfe->clock);
 
 error_pm_runtime_get:
 	pm_runtime_put_sync(vfe->camss->dev);
@@ -1132,10 +1137,10 @@ error_pm_domain:
 }
 
 /*
- * vfe_power_off - Power off VFE power resources
+ * vfe_put - Power down VFE module
  * @vfe: VFE Device
  */
-void vfe_power_off(struct vfe_device *vfe)
+void vfe_put(struct vfe_device *vfe)
 {
 	mutex_lock(&vfe->power_lock);
 
@@ -1143,6 +1148,10 @@ void vfe_power_off(struct vfe_device *vfe)
 		dev_err(vfe->camss->dev, "vfe power off on power_count == 0\n");
 		goto exit;
 	} else if (vfe->power_count == 1) {
+		if (vfe->was_streaming) {
+			vfe->was_streaming = 0;
+			vfe->res->hw_ops->vfe_halt(vfe);
+		}
 		camss_disable_clocks(vfe->nclocks, vfe->clock);
 		pm_runtime_put_sync(vfe->camss->dev);
 		vfe->res->hw_ops->pm_domain_off(vfe);
@@ -1152,65 +1161,6 @@ void vfe_power_off(struct vfe_device *vfe)
 
 exit:
 	mutex_unlock(&vfe->power_lock);
-}
-
-/*
- * vfe_get - Power up and reset VFE module
- * @vfe: VFE Device
- *
- * Return 0 on success or a negative error code otherwise
- */
-int vfe_get(struct vfe_device *vfe)
-{
-	int ret;
-
-	ret = vfe_power_on(vfe);
-	if (ret)
-		return ret;
-
-	mutex_lock(&vfe->enable_lock);
-	
-	if (vfe->enable_count == 0) {
-		ret = vfe_reset(vfe);
-		if (ret < 0) {
-			vfe_power_off(vfe);
-			goto exit;
-		}
-
-		vfe_reset_output_maps(vfe);
-
-		vfe_init_outputs(vfe);
-
-		vfe->res->hw_ops->hw_version(vfe);
-	}
-	vfe->enable_count++;
-exit:
-	mutex_unlock(&vfe->enable_lock);
-
-	return 0;
-}
-
-/*
- * vfe_put - Power down VFE module
- * @vfe: VFE Device
- */
-void vfe_put(struct vfe_device *vfe)
-{
-	mutex_lock(&vfe->enable_lock);
-
-	if (vfe->power_count == 0) {
-		dev_err(vfe->camss->dev, "vfe enable_count == 0\n");
-		goto exit;
-	} else if (vfe->enable_count == 1 && vfe->was_streaming) {
-		vfe->was_streaming = 0;
-		vfe->res->hw_ops->vfe_halt(vfe);
-	}
-	vfe->enable_count--;
-
-exit:
-	mutex_unlock(&vfe->enable_lock);
-
-	vfe_power_off(vfe);
 }
 
 /*
@@ -1608,6 +1558,7 @@ static int vfe_get_format(struct v4l2_subdev *sd,
 }
 
 static int vfe_set_selection(struct v4l2_subdev *sd,
+			     const struct v4l2_subdev_client_info *ci,
 			     struct v4l2_subdev_state *sd_state,
 			     struct v4l2_subdev_selection *sel);
 
@@ -1620,6 +1571,7 @@ static int vfe_set_selection(struct v4l2_subdev *sd,
  * Return -EINVAL or zero on success
  */
 static int vfe_set_format(struct v4l2_subdev *sd,
+			  const struct v4l2_subdev_client_info *ci,
 			  struct v4l2_subdev_state *sd_state,
 			  struct v4l2_subdev_format *fmt)
 {
@@ -1654,7 +1606,7 @@ static int vfe_set_format(struct v4l2_subdev *sd,
 		sel.target = V4L2_SEL_TGT_COMPOSE;
 		sel.r.width = fmt->format.width;
 		sel.r.height = fmt->format.height;
-		ret = vfe_set_selection(sd, sd_state, &sel);
+		ret = vfe_set_selection(sd, ci, sd_state, &sel);
 		if (ret < 0)
 			return ret;
 	}
@@ -1671,6 +1623,7 @@ static int vfe_set_format(struct v4l2_subdev *sd,
  * Return -EINVAL or zero on success
  */
 static int vfe_get_selection(struct v4l2_subdev *sd,
+			     const struct v4l2_subdev_client_info *ci,
 			     struct v4l2_subdev_state *sd_state,
 			     struct v4l2_subdev_selection *sel)
 {
@@ -1741,6 +1694,7 @@ static int vfe_get_selection(struct v4l2_subdev *sd,
  * Return -EINVAL or zero on success
  */
 static int vfe_set_selection(struct v4l2_subdev *sd,
+			     const struct v4l2_subdev_client_info *ci,
 			     struct v4l2_subdev_state *sd_state,
 			     struct v4l2_subdev_selection *sel)
 {
@@ -1767,7 +1721,7 @@ static int vfe_set_selection(struct v4l2_subdev *sd,
 		crop.pad = MSM_VFE_PAD_SRC;
 		crop.target = V4L2_SEL_TGT_CROP;
 		crop.r = *rect;
-		ret = vfe_set_selection(sd, sd_state, &crop);
+		ret = vfe_set_selection(sd, ci, sd_state, &crop);
 	} else if (sel->target == V4L2_SEL_TGT_CROP &&
 		sel->pad == MSM_VFE_PAD_SRC) {
 		struct v4l2_subdev_format fmt = { 0 };
@@ -1788,7 +1742,7 @@ static int vfe_set_selection(struct v4l2_subdev *sd,
 
 		fmt.format.width = rect->width;
 		fmt.format.height = rect->height;
-		ret = vfe_set_format(sd, sd_state, &fmt);
+		ret = vfe_set_format(sd, ci, sd_state, &fmt);
 	} else {
 		ret = -EINVAL;
 	}
@@ -1818,7 +1772,7 @@ static int vfe_init_formats(struct v4l2_subdev *sd, struct v4l2_subdev_fh *fh)
 		}
 	};
 
-	return vfe_set_format(sd, fh ? fh->state : NULL, &format);
+	return vfe_set_format(sd, NULL, fh ? fh->state : NULL, &format);
 }
 
 /*
@@ -1909,8 +1863,7 @@ int msm_vfe_subdev_init(struct camss *camss, struct vfe_device *vfe,
 	while (res->clock[vfe->nclocks])
 		vfe->nclocks++;
 
-	vfe->clock = devm_kcalloc(dev, vfe->nclocks, sizeof(*vfe->clock),
-				  GFP_KERNEL);
+	vfe->clock = devm_kzalloc_objs(dev, *vfe->clock, vfe->nclocks);
 	if (!vfe->clock)
 		return -ENOMEM;
 
@@ -1932,10 +1885,8 @@ int msm_vfe_subdev_init(struct camss *camss, struct vfe_device *vfe,
 			continue;
 		}
 
-		clock->freq = devm_kcalloc(dev,
-					   clock->nfreqs,
-					   sizeof(*clock->freq),
-					   GFP_KERNEL);
+		clock->freq = devm_kzalloc_objs(dev, *clock->freq,
+						clock->nfreqs);
 		if (!clock->freq)
 			return -ENOMEM;
 
@@ -2044,12 +1995,13 @@ static const struct media_entity_operations vfe_media_ops = {
 	.link_validate = v4l2_subdev_link_validate,
 };
 
-static int vfe_bpl_align(struct vfe_device *vfe)
+static int vfe_bpl_align_rdi(struct vfe_device *vfe)
 {
 	int ret = 8;
 
 	switch (vfe->camss->res->version) {
 	case CAMSS_6150:
+	case CAMSS_6350:
 	case CAMSS_7280:
 	case CAMSS_8250:
 	case CAMSS_8280XP:
@@ -2060,6 +2012,24 @@ static int vfe_bpl_align(struct vfe_device *vfe)
 	case CAMSS_8775P:
 	case CAMSS_X1E80100:
 		ret = 16;
+		break;
+	default:
+		break;
+	}
+
+	return ret;
+}
+
+static int vfe_bpl_align_pix(struct vfe_device *vfe)
+{
+	int ret = 16;
+
+	switch (vfe->camss->res->version) {
+	case CAMSS_2290:
+		/* The alignment/bpl depends solely on the pixel format and is
+		 * computed dynamically in camss_format_get_bpl_alignment().
+		 */
+		ret = 0;
 		break;
 	default:
 		break;
@@ -2100,7 +2070,7 @@ int msm_vfe_register_entities(struct vfe_device *vfe,
 		v4l2_subdev_init(sd, &vfe_v4l2_ops);
 		sd->internal_ops = &vfe_v4l2_internal_ops;
 		sd->flags |= V4L2_SUBDEV_FL_HAS_DEVNODE;
-		if (i == VFE_LINE_PIX)
+		if (i == VFE_LINE_PIX && vfe->res->is_lite == false)
 			snprintf(sd->name, ARRAY_SIZE(sd->name), "%s%d_%s",
 				 MSM_VFE_NAME, vfe->id, "pix");
 		else
@@ -2134,11 +2104,12 @@ int msm_vfe_register_entities(struct vfe_device *vfe,
 		}
 
 		video_out->ops = &vfe->video_ops;
-		video_out->bpl_alignment = vfe_bpl_align(vfe);
-		video_out->line_based = 0;
 		if (i == VFE_LINE_PIX) {
-			video_out->bpl_alignment = 16;
+			video_out->bpl_alignment = vfe_bpl_align_pix(vfe);
 			video_out->line_based = 1;
+		} else {
+			video_out->bpl_alignment = vfe_bpl_align_rdi(vfe);
+			video_out->line_based = 0;
 		}
 
 		video_out->nformats = vfe->line[i].nformats;

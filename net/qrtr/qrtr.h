@@ -19,9 +19,6 @@ struct sk_buff;
  */
 struct qrtr_endpoint {
 	int (*xmit)(struct qrtr_endpoint *ep, struct sk_buff *skb);
-	int (*add_device)(struct qrtr_endpoint *parent, unsigned int node, unsigned int port,
-			  u16 service, u16 instance);
-	int (*del_device)(struct qrtr_endpoint *parent, unsigned int port);
 	/* private: not for endpoint use */
 	struct qrtr_node *node;
 };
@@ -29,6 +26,8 @@ struct qrtr_endpoint {
 int qrtr_endpoint_register(struct qrtr_endpoint *ep, unsigned int nid);
 
 void qrtr_endpoint_unregister(struct qrtr_endpoint *ep);
+
+void qrtr_endpoint_hello(struct qrtr_endpoint *ep);
 
 int qrtr_endpoint_post(struct qrtr_endpoint *ep, const void *data, size_t len);
 

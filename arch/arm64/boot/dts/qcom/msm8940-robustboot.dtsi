@@ -31,16 +31,3 @@
 	status = "okay";
 };
 
-&adsp { status = "disabled"; };
-&apr { status = "disabled"; };
-&gpu { status = "disabled"; };
-&ipa { status = "disabled"; };
-&lpass_codec { status = "disabled"; };
-&mdss { status = "disabled"; };
-&mdss_dsi0 { status = "disabled"; };
-&mdss_dsi0_phy { status = "disabled"; };
-&memshare { status = "disabled"; };
-&modem { status = "disabled"; };
-&sound { status = "disabled"; };
-&venus { status = "disabled"; };
-&wcd_codec { status = "disabled"; };

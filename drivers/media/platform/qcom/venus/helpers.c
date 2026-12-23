@@ -954,8 +954,8 @@ static u32 get_framesize_raw_nv12(u32 width, u32 height)
 	uv_sclines = ALIGN(((height + 1) >> 1), 16);
 
 	y_plane = y_stride * y_sclines;
-	uv_plane = uv_stride * uv_sclines + SZ_4K;
-	size = y_plane + uv_plane + SZ_8K;
+	uv_plane = uv_stride * uv_sclines;
+	size = y_plane + uv_plane;
 
 	return ALIGN(size, SZ_4K);
 }
@@ -1479,12 +1479,6 @@ int venus_helper_vb2_buf_prepare(struct vb2_buffer *vb)
 	if (vb->type == V4L2_BUF_TYPE_VIDEO_OUTPUT_MPLANE &&
 	    vb2_plane_size(vb, 0) < inst->input_buf_size)
 		return -EINVAL;
-
-	if (!is_dynamic_bufmode(inst) &&
-	    (inst->streamon_out && inst->streamon_cap) &&
-	    (vb->type == V4L2_BUF_TYPE_VIDEO_CAPTURE_MPLANE) &&
-	    vb->index >= inst->num_output_bufs)
-		return -EBUSY;
 
 	return 0;
 }

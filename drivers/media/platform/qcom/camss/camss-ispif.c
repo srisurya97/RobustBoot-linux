@@ -83,8 +83,8 @@
 					(0x270 + 0x200 * (m) + 0x4 * (n))
 #define ISPIF_VFE_m_RDI_INTF_n_PACK_CFG_1(m, n)	\
 					(0x27c + 0x200 * (m) + 0x4 * (n))
-#define ISPIF_VFE_m_RDI_INTF_n_PACK_CFG_0_CID_c_PLAIN(c)	\
-					(1 << ((cid % 8) * 4))
+#define ISPIF_VFE_m_RDI_INTF_n_PACK_CFG_0_CID_c_PLAIN(cid)	\
+					(1 << (((cid) % 8) * 4))
 #define ISPIF_VFE_m_PIX_INTF_n_STATUS(m, n)	\
 					(0x2c0 + 0x200 * (m) + 0x4 * (n))
 #define ISPIF_VFE_m_RDI_INTF_n_STATUS(m, n)	\
@@ -323,25 +323,28 @@ static int ispif_reset(struct ispif_device *ispif, u8 vfe_id)
 	struct camss *camss = ispif->camss;
 	int ret;
 
-	ret = vfe_power_on(&camss->vfe[0]);
-	if (ret)
+	ret = camss_pm_domain_on(camss, PM_DOMAIN_VFE0);
+	if (ret < 0)
 		return ret;
 
-	if (camss->res->vfe_num > 1) {
-		ret = vfe_power_on(&camss->vfe[1]);
-		if (ret)
-			goto vfe0_power_off;
-	}
+	ret = camss_pm_domain_on(camss, PM_DOMAIN_VFE1);
+	if (ret < 0)
+		return ret;
+
+	ret = camss_enable_clocks(ispif->nclocks_for_reset,
+				  ispif->clock_for_reset,
+				  camss->dev);
+	if (ret < 0)
+		return ret;
 
 	ret = ispif_vfe_reset(ispif, vfe_id);
 	if (ret)
 		dev_dbg(camss->dev, "ISPIF Reset failed\n");
 
-	if (camss->res->vfe_num > 1)
-		vfe_power_off(&camss->vfe[1]);
+	camss_disable_clocks(ispif->nclocks_for_reset, ispif->clock_for_reset);
 
-vfe0_power_off:
-	vfe_power_off(&camss->vfe[0]);
+	camss_pm_domain_off(camss, PM_DOMAIN_VFE0);
+	camss_pm_domain_off(camss, PM_DOMAIN_VFE1);
 
 	return ret;
 }
@@ -1034,6 +1037,7 @@ static int ispif_get_format(struct v4l2_subdev *sd,
  * Return -EINVAL or zero on success
  */
 static int ispif_set_format(struct v4l2_subdev *sd,
+			    const struct v4l2_subdev_client_info *ci,
 			    struct v4l2_subdev_state *sd_state,
 			    struct v4l2_subdev_format *fmt)
 {
@@ -1082,7 +1086,7 @@ static int ispif_init_formats(struct v4l2_subdev *sd, struct v4l2_subdev_fh *fh)
 		}
 	};
 
-	return ispif_set_format(sd, fh ? fh->state : NULL, &format);
+	return ispif_set_format(sd, NULL, fh ? fh->state : NULL, &format);
 }
 
 /*
@@ -1109,9 +1113,7 @@ int msm_ispif_subdev_init(struct camss *camss,
 	/* Number of ISPIF lines - same as number of CSID hardware modules */
 	if (camss->res->version == CAMSS_8x16)
 		ispif->line_num = 2;
-	else if (camss->res->version == CAMSS_8x17 ||
-		 camss->res->version == CAMSS_8x37 ||
-		 camss->res->version == CAMSS_8x39)
+	else if (camss->res->version == CAMSS_8x39)
 		ispif->line_num = 3;
 	else if (camss->res->version == CAMSS_8x96 ||
 		 camss->res->version == CAMSS_8x53 ||
@@ -1120,8 +1122,7 @@ int msm_ispif_subdev_init(struct camss *camss,
 	else
 		return -EINVAL;
 
-	ispif->line = devm_kcalloc(dev, ispif->line_num,
-				   sizeof(*ispif->line), GFP_KERNEL);
+	ispif->line = devm_kzalloc_objs(dev, *ispif->line, ispif->line_num);
 	if (!ispif->line)
 		return -ENOMEM;
 
@@ -1130,8 +1131,6 @@ int msm_ispif_subdev_init(struct camss *camss,
 		ispif->line[i].id = i;
 
 		if (camss->res->version == CAMSS_8x16 ||
-		    camss->res->version == CAMSS_8x17 ||
-		    camss->res->version == CAMSS_8x37 ||
 		    camss->res->version == CAMSS_8x39) {
 			ispif->line[i].formats = ispif_formats_8x16;
 			ispif->line[i].nformats =
@@ -1170,10 +1169,8 @@ int msm_ispif_subdev_init(struct camss *camss,
 	    camss->res->version == CAMSS_8x39)
 		ret = devm_request_irq(dev, ispif->irq, ispif_isr_8x16,
 			       IRQF_TRIGGER_RISING, ispif->irq_name, ispif);
-	else if (camss->res->version == CAMSS_8x17 ||
-		 camss->res->version == CAMSS_8x37 ||
+	else if (camss->res->version == CAMSS_8x96 ||
 		 camss->res->version == CAMSS_8x53 ||
-		 camss->res->version == CAMSS_8x96 ||
 		 camss->res->version == CAMSS_660)
 		ret = devm_request_irq(dev, ispif->irq, ispif_isr_8x96,
 			       IRQF_TRIGGER_RISING, ispif->irq_name, ispif);
@@ -1191,9 +1188,7 @@ int msm_ispif_subdev_init(struct camss *camss,
 	while (res->clock[ispif->nclocks])
 		ispif->nclocks++;
 
-	ispif->clock = devm_kcalloc(dev,
-				    ispif->nclocks, sizeof(*ispif->clock),
-				    GFP_KERNEL);
+	ispif->clock = devm_kzalloc_objs(dev, *ispif->clock, ispif->nclocks);
 	if (!ispif->clock)
 		return -ENOMEM;
 
@@ -1201,6 +1196,26 @@ int msm_ispif_subdev_init(struct camss *camss,
 		struct camss_clock *clock = &ispif->clock[i];
 
 		clock->clk = devm_clk_get(dev, res->clock[i]);
+		if (IS_ERR(clock->clk))
+			return PTR_ERR(clock->clk);
+
+		clock->freq = NULL;
+		clock->nfreqs = 0;
+	}
+
+	ispif->nclocks_for_reset = 0;
+	while (res->clock_for_reset[ispif->nclocks_for_reset])
+		ispif->nclocks_for_reset++;
+
+	ispif->clock_for_reset = devm_kzalloc_objs(dev, *ispif->clock_for_reset,
+						   ispif->nclocks_for_reset);
+	if (!ispif->clock_for_reset)
+		return -ENOMEM;
+
+	for (i = 0; i < ispif->nclocks_for_reset; i++) {
+		struct camss_clock *clock = &ispif->clock_for_reset[i];
+
+		clock->clk = devm_clk_get(dev, res->clock_for_reset[i]);
 		if (IS_ERR(clock->clk))
 			return PTR_ERR(clock->clk);
 

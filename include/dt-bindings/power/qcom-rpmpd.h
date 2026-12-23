@@ -84,11 +84,13 @@
 #define QM215_VDDMX_AO		MSM8917_VDDMX_AO
 
 /* MSM8953 Power Domain Indexes */
-#define MSM8953_VDDCX		RPMPD_VDDCX
-#define MSM8953_VDDCX_AO	RPMPD_VDDCX_AO
-#define MSM8953_VDDCX_VFL	RPMPD_VDDCX_VFL
-#define MSM8953_VDDMX		RPMPD_VDDMX
-#define MSM8953_VDDMX_AO	RPMPD_VDDMX_AO
+#define MSM8953_VDDMD		0
+#define MSM8953_VDDMD_AO	1
+#define MSM8953_VDDCX		2
+#define MSM8953_VDDCX_AO	3
+#define MSM8953_VDDCX_VFL	4
+#define MSM8953_VDDMX		5
+#define MSM8953_VDDMX_AO	6
 
 /* MSM8974 Power Domain Indexes */
 #define MSM8974_VDDCX		0
@@ -153,22 +155,6 @@
 #define QCS404_LPICX_VFL	4
 #define QCS404_LPIMX		5
 #define QCS404_LPIMX_VFL	6
-
-/* SDM429W Power Domain Indexes */
-#define SDM429W_VDDMD		0
-#define SDM429W_VDDCX		1
-#define SDM429W_VDDCX_AO	2
-#define SDM429W_VDDCX_VFL	3
-#define SDM429W_VDDMX		4
-#define SDM429W_VDDMX_AO	5
-
-/* SDM439 Power Domain Indexes */
-#define SDM439_VDDMD		0
-#define SDM439_VDDCX		1
-#define SDM439_VDDCX_AO		2
-#define SDM439_VDDCX_VFL	3
-#define SDM439_VDDMX		4
-#define SDM439_VDDMX_AO		5
 
 /* SDM660 Power Domains */
 #define SDM660_VDDCX		RPMPD_VDDCX

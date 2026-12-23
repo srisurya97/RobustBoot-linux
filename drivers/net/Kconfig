@@ -511,8 +511,6 @@ source "drivers/net/fddi/Kconfig"
 
 source "drivers/net/ipa/Kconfig"
 
-source "drivers/net/ipa2-lite/Kconfig"
-
 source "drivers/net/phy/Kconfig"
 
 source "drivers/net/pse-pd/Kconfig"
@@ -631,12 +629,5 @@ config NET_FAILOVER
 	  an alternate low latency datapath. It also enables live migration of
 	  a VM with direct attached VF by failing over to the paravirtual
 	  datapath when the VF is unplugged.
-
-config NETDEV_LEGACY_INIT
-	bool
-	depends on ISA
-	help
-	  Drivers that call netdev_boot_setup_check() should select this
-	  symbol, everything else no longer needs it.
 
 endif # NETDEVICES
