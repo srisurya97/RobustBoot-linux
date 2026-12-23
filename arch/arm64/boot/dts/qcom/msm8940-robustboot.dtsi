@@ -50,3 +50,8 @@
 &venus { status = "disabled"; };
 &venus_mem { status = "disabled"; };
 &wcd_codec { status = "disabled"; };
+
+/* its warning, a second before the reset: the kernel then writes what it was doing to ramoops */
+&{/soc@0/watchdog@b017000} {
+	interrupts = <GIC_SPI 3 IRQ_TYPE_EDGE_RISING>;
+};
