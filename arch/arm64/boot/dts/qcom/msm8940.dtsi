@@ -28,7 +28,39 @@
 	compatible = "qcom,rpmcc-msm8940", "qcom,rpmcc";
 };
 
+&qfprom {
+	apc_row36_low: apc-row36-low@120 {
+		reg = <0x120 0x4>;
+	};
+
+	apc_row36_high: apc-row36-high@124 {
+		reg = <0x124 0x4>;
+	};
+
+	apc_row37_high: apc-row37-high@12c {
+		reg = <0x12c 0x4>;
+	};
+
+	apc_row67_low: apc-row67-low@218 {
+		reg = <0x218 0x4>;
+	};
+};
+
 &soc {
+	vdd_apc: regulator@1942000 {
+		compatible = "robustboot,msm8940-apc";
+		reg = <0x01942000 0x1000>;
+		vdd-supply = <&pm8937_s5>;
+		nvmem-cells = <&apc_row36_low>, <&apc_row36_high>,
+			      <&apc_row37_high>, <&apc_row67_low>;
+		nvmem-cell-names = "row36-low", "row36-high", "row37-high", "row67-low";
+		regulator-name = "vdd_apc";
+		regulator-min-microvolt = <1225000>;
+		regulator-max-microvolt = <1350000>;
+		regulator-always-on;
+		regulator-boot-on;
+	};
+
 	ipa: ipa@7900000 {
 		compatible = "qcom,ipa-lite-v2.6";
 		reg = <0x7900000 0x47000>;
@@ -43,34 +75,98 @@
 	};
 };
 
+&cpu0 {
+	cpu-supply = <&vdd_apc>;
+};
+
+&cpu1 {
+	cpu-supply = <&vdd_apc>;
+};
+
+&cpu2 {
+	cpu-supply = <&vdd_apc>;
+};
+
+&cpu3 {
+	cpu-supply = <&vdd_apc>;
+};
+
+&cpu4 {
+	cpu-supply = <&vdd_apc>;
+};
+
+&cpu5 {
+	cpu-supply = <&vdd_apc>;
+};
+
+&cpu6 {
+	cpu-supply = <&vdd_apc>;
+};
+
+&cpu7 {
+	cpu-supply = <&vdd_apc>;
+};
+
 /*
- * The bootloader leaves the CPUs' supply (pm8937_s5) at 1.225 V and their
- * memories' timing at the nominal corner; Android's kernel raises both for the
- * turbo corner, nothing does here yet: only the speeds up to nominal.
+ * The voltages are references: vdd_apc gives this chip's own (its fuses), and
+ * sets the CPUs' memory timing with it. 400 MHz is GPLL0, divided. The CCI
+ * would need turbo all the time to go faster.
  */
 &apcs1 {
 	assigned-clock-rates = <400000000>;
 };
 
 &cpu_opp_table_c0 {
-	/delete-node/ opp-998400000;
-	/delete-node/ opp-1094400000;
-
-	/* the divided GPLL0: idle, and what the phone bears on all CPUs for long */
 	opp-400000000 {
 		opp-hz = /bits/ 64 <400000000>;
+		opp-microvolt = <1225000 1225000 1350000>;
+	};
+
+	opp-768000000 {
+		opp-microvolt = <1225000 1225000 1350000>;
+	};
+
+	opp-902400000 {
+		opp-microvolt = <1225000 1225000 1350000>;
+	};
+
+	opp-998400000 {
+		opp-microvolt = <1350000 1350000 1350000>;
+	};
+
+	opp-1094400000 {
+		opp-microvolt = <1350000 1350000 1350000>;
 	};
 };
 
 &cpu_opp_table_c1 {
-	/delete-node/ opp-1209600000;
-	/delete-node/ opp-1248000000;
-	/delete-node/ opp-1344000000;
-	/delete-node/ opp-1401600000;
-
-	/* the divided GPLL0: idle, and what the phone bears on all CPUs for long */
 	opp-400000000 {
 		opp-hz = /bits/ 64 <400000000>;
+		opp-microvolt = <1225000 1225000 1350000>;
+	};
+
+	opp-960000000 {
+		opp-microvolt = <1225000 1225000 1350000>;
+	};
+
+	opp-1094400000 {
+		opp-microvolt = <1225000 1225000 1350000>;
+	};
+
+	opp-1209600000 {
+		opp-microvolt = <1350000 1350000 1350000>;
+	};
+
+	opp-1248000000 {
+		opp-microvolt = <1350000 1350000 1350000>;
+	};
+
+	opp-1344000000 {
+		opp-microvolt = <1350000 1350000 1350000>;
+	};
+
+	opp-1401600000 {
+		opp-microvolt = <1350000 1350000 1350000>;
 	};
 };
 

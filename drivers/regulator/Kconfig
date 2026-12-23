@@ -1195,6 +1195,14 @@ config REGULATOR_QCOM_RPMH
 	  control allows for voting on regulator state between multiple
 	  processors within the SoC.
 
+config REGULATOR_QCOM_MSM8940_APC
+	bool "Qualcomm MSM8940 CPU supply"
+	depends on ARCH_QCOM && OF && NVMEM
+	help
+	  The CPUs' voltage and memory timing for cpufreq, from the chip's
+	  fuses. Without it the CPUs may only run at the speeds the bootloader's
+	  settings allow.
+
 config REGULATOR_QCOM_SMD_RPM
 	tristate "Qualcomm SMD based RPM regulator driver"
 	depends on QCOM_SMD_RPM
