@@ -326,6 +326,15 @@ config DM_INLINECRYPT
 	  take advantage of inline encryption hardware such as that commonly
 	  built into UFS host controllers.
 
+config DM_DEFAULT_KEY
+	bool "Default-key target support"
+	depends on BLK_DEV_DM=y
+	depends on BLK_INLINE_ENCRYPTION
+	help
+	  Android's metadata encryption: everything on the device is encrypted
+	  with one key, except the contents of files that the file system
+	  encrypts with their own (fscrypt).
+
 config DM_SNAPSHOT
        tristate "Snapshot target"
        depends on BLK_DEV_DM

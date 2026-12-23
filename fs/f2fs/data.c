@@ -580,6 +580,19 @@ static void f2fs_set_bio_crypt_ctx(struct bio *bio, const struct inode *inode,
 		fscrypt_set_bio_crypt_ctx(bio, inode,
 				(loff_t)first_idx << inode->i_blkbits,
 				gfp_mask);
+	else if (fscrypt_inode_should_skip_default_key(inode))
+		bio_set_flag(bio, BIO_SKIP_DEFAULT_KEY);
+}
+
+/*
+ * The garbage collector moves the raw blocks of files through the meta cache
+ * (f2fs_submit_cache_read(), f2fs_submit_cache_write()): there is no
+ * encryption context, but dm-default-key must know whose blocks they are.
+ */
+static bool f2fs_cache_skip_default_key(struct f2fs_io_info *fio)
+{
+	return fio->type == DATA && fio->folio &&
+	       fscrypt_inode_should_skip_default_key(fio_inode(fio));
 }
 
 static bool f2fs_crypt_mergeable_bio(struct bio *bio, const struct inode *inode,
@@ -591,7 +604,9 @@ static bool f2fs_crypt_mergeable_bio(struct bio *bio, const struct inode *inode,
 	 * read/write raw data without encryption.
 	 */
 	if (fio && fio->encrypted_page)
-		return !bio_has_crypt_ctx(bio);
+		return !bio_has_crypt_ctx(bio) &&
+			(bio_flagged(bio, BIO_SKIP_DEFAULT_KEY) ==
+			 fscrypt_inode_should_skip_default_key(inode));
 
 	return fscrypt_mergeable_bio(bio, inode,
 			(loff_t)next_idx << inode->i_blkbits);
@@ -1283,6 +1298,8 @@ int f2fs_submit_cache_read(struct f2fs_io_info *fio)
 		return -EFSCORRUPTED;
 
 	bio = __bio_alloc(fio, 1);
+	if (f2fs_cache_skip_default_key(fio))
+		bio_set_flag(bio, BIO_SKIP_DEFAULT_KEY);
 
 	bio_add_virt_nofail(bio, cache_address(entry), sbi->blocksize);
 	f2fs_bio_add_cache(fio, bio);
@@ -1326,11 +1343,15 @@ next:
 
 	if (io->bio &&
 	    (!io_is_mergeable(sbi, io->bio, io, fio, io->last_block_in_bio,
-			      fio->new_blkaddr)))
+			      fio->new_blkaddr) ||
+	     bio_flagged(io->bio, BIO_SKIP_DEFAULT_KEY) !=
+	     f2fs_cache_skip_default_key(fio)))
 		__submit_merged_bio(io);
 alloc_new:
 	if (io->bio == NULL) {
 		io->bio = __bio_alloc(fio, BIO_MAX_VECS);
+		if (f2fs_cache_skip_default_key(fio))
+			bio_set_flag(io->bio, BIO_SKIP_DEFAULT_KEY);
 		io->fio = *fio;
 	}
 

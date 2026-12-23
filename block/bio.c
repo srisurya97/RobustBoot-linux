@@ -876,6 +876,8 @@ EXPORT_SYMBOL(bio_put);
 static int __bio_clone(struct bio *bio, struct bio *bio_src, gfp_t gfp)
 {
 	bio_set_flag(bio, BIO_CLONED);
+	if (bio_flagged(bio_src, BIO_SKIP_DEFAULT_KEY))
+		bio_set_flag(bio, BIO_SKIP_DEFAULT_KEY);
 	bio->bi_ioprio = bio_src->bi_ioprio;
 	bio->bi_write_hint = bio_src->bi_write_hint;
 	bio->bi_write_stream = bio_src->bi_write_stream;

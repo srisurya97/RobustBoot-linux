@@ -329,6 +329,7 @@ enum {
 	BIO_EMULATES_ZONE_APPEND, /* bio emulates a zone append operation */
 	BIO_COMPLETE_IN_TASK, /* complete bi_end_io() in task context */
 	BIO_ERROR_INJECTED, /* error injection rules already applied */
+	BIO_SKIP_DEFAULT_KEY, /* contents of an encrypted file: dm-default-key leaves it alone */
 	BIO_FLAG_LAST
 };
 
