@@ -1,0 +1,33 @@
+// SPDX-License-Identifier: BSD-3-Clause
+/*
+ * RobustBoot (recovery and boot menu), started by the phone's own bootloader:
+ * draws into the bootloader's framebuffer; of the other processors only Wi-Fi's runs.
+ */
+
+/ {
+	/* Android's Keymaster, to open /data; the crypto engine is TrustZone's */
+	qseecom {
+		compatible = "robustboot,qseecom";
+		clocks = <&gcc GCC_CRYPTO_CLK>, <&gcc GCC_CRYPTO_AHB_CLK>,
+			 <&gcc GCC_CRYPTO_AXI_CLK>;
+		clock-names = "core", "iface", "bus";
+		assigned-clocks = <&gcc CRYPTO_CLK_SRC>;
+		assigned-clock-rates = <100000000>;
+	};
+
+	reserved-memory {
+		/* same place and sizes as the Android 4.19 kernel: each can read the other's log */
+		ramoops@b0000000 {
+			compatible = "ramoops";
+			reg = <0x0 0xb0000000 0x0 0x800000>;
+			record-size = <0x200000>;
+			console-size = <0x200000>;
+			pmsg-size = <0x200000>;
+		};
+	};
+};
+
+&framebuffer0 {
+	status = "okay";
+};
+

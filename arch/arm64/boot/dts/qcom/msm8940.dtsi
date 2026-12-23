@@ -1,0 +1,92 @@
+// SPDX-License-Identifier: BSD-3-Clause
+/*
+ * Copyright (c) 2023, Dang Huynh <danct12@riseup.net>
+ *
+ * MSM8940: MSM8937 with other clocks. From msm89x7-mainline/linux, and with
+ * it what msm8937.dtsi there has and Linux does not: the CPU clocks.
+ */
+
+#include "msm8937.dtsi"
+
+&cpu0 { clocks = <&apcs0>; };
+&cpu1 { clocks = <&apcs0>; };
+&cpu2 { clocks = <&apcs0>; };
+&cpu3 { clocks = <&apcs0>; };
+&cpu4 { clocks = <&apcs1>; };
+&cpu5 { clocks = <&apcs1>; };
+&cpu6 { clocks = <&apcs1>; };
+&cpu7 { clocks = <&apcs1>; };
+
+&apcs1 {
+	clocks = <&a53pll_c1>, <&gcc GPLL0_EARLY>, <&rpmcc RPM_SMD_XO_CLK_SRC>;
+	clock-names = "pll", "aux", "ref";
+	#clock-cells = <0>;
+	assigned-clocks = <&apcs2>;
+	assigned-clock-rates = <533333333>;
+};
+
+&gcc {
+	compatible = "qcom,gcc-msm8940";
+};
+
+&rpmcc {
+	compatible = "qcom,rpmcc-msm8940", "qcom,rpmcc";
+};
+
+&soc {
+	a53pll_c1: clock@b016000 {
+		compatible = "qcom,msm8939-a53pll";
+		reg = <0x0b016000 0x40>;
+		clocks = <&xo_board>;
+		clock-names = "xo";
+		#clock-cells = <0>;
+		operating-points-v2 = <&pll_opp_table_c1>;
+
+		pll_opp_table_c1: opp-table {
+			compatible = "operating-points-v2";
+
+			opp-960000000 { opp-hz = /bits/ 64 <960000000>; };
+			opp-1094400000 { opp-hz = /bits/ 64 <1094400000>; };
+			opp-1209600000 { opp-hz = /bits/ 64 <1209600000>; };
+			opp-1248000000 { opp-hz = /bits/ 64 <1248000000>; };
+			opp-1344000000 { opp-hz = /bits/ 64 <1344000000>; };
+			opp-1401600000 { opp-hz = /bits/ 64 <1401600000>; };
+		};
+	};
+
+	apcs0: mailbox@b111000 {
+		compatible = "qcom,msm8939-apcs-kpss-global", "syscon";
+		reg = <0x0b111000 0x1000>;
+		#mbox-cells = <1>;
+		clocks = <&a53pll_c0>, <&gcc GPLL0_EARLY>, <&rpmcc RPM_SMD_XO_CLK_SRC>;
+		clock-names = "pll", "aux", "ref";
+		#clock-cells = <0>;
+	};
+
+	a53pll_c0: clock@b116000 {
+		compatible = "qcom,msm8939-a53pll";
+		reg = <0x0b116000 0x40>;
+		clocks = <&xo_board>;
+		clock-names = "xo";
+		#clock-cells = <0>;
+		operating-points-v2 = <&pll_opp_table_c0>;
+
+		pll_opp_table_c0: opp-table {
+			compatible = "operating-points-v2";
+
+			opp-768000000 { opp-hz = /bits/ 64 <768000000>; };
+			opp-902400000 { opp-hz = /bits/ 64 <902400000>; };
+			opp-998400000 { opp-hz = /bits/ 64 <998400000>; };
+			opp-1094400000 { opp-hz = /bits/ 64 <1094400000>; };
+		};
+	};
+
+	apcs2: mailbox@b1d1000 {
+		compatible = "qcom,msm8939-apcs-kpss-global", "syscon";
+		reg = <0x0b1d1000 0x1000>;
+		#mbox-cells = <1>;
+		clocks = <&gcc GPLL0_EARLY>, <&gcc GPLL0_EARLY>, <&rpmcc RPM_SMD_XO_CLK_SRC>;
+		clock-names = "pll", "aux", "ref";
+		#clock-cells = <0>;
+	};
+};
