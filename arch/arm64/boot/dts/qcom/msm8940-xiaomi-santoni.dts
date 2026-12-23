@@ -229,7 +229,7 @@
 
 	status = "okay";
 
-	panel@0 {
+	panel: panel@0 {
 		compatible = "xiaomi,santoni-panel";
 		reg = <0>;
 

@@ -42,3 +42,143 @@
 		status = "disabled";
 	};
 };
+
+/*
+ * The bootloader leaves the CPUs' supply (pm8937_s5) at 1.225 V and their
+ * memories' timing at the nominal corner; Android's kernel raises both for the
+ * turbo corner, nothing does here yet: only the speeds up to nominal.
+ */
+&apcs1 {
+	assigned-clock-rates = <400000000>;
+};
+
+&cpu_opp_table_c0 {
+	/delete-node/ opp-998400000;
+	/delete-node/ opp-1094400000;
+
+	/* the divided GPLL0: idle, and what the phone bears on all CPUs for long */
+	opp-400000000 {
+		opp-hz = /bits/ 64 <400000000>;
+	};
+};
+
+&cpu_opp_table_c1 {
+	/delete-node/ opp-1209600000;
+	/delete-node/ opp-1248000000;
+	/delete-node/ opp-1344000000;
+	/delete-node/ opp-1401600000;
+
+	opp-400000000 {
+		opp-hz = /bits/ 64 <400000000>;
+	};
+};
+
+/*
+ * msm8937.dtsi switches the phone off when one of these reaches 85 degrees and
+ * slows nothing down before; eight busy CPUs got there in 13 minutes (santoni).
+ */
+&thermal_zones {
+	aoss-thermal {
+		polling-delay-passive = <250>;
+
+		cooling-maps {
+			map0 {
+				trip = <&aoss_passive>;
+				cooling-device = <&cpu0 THERMAL_NO_LIMIT THERMAL_NO_LIMIT>,
+						 <&cpu1 THERMAL_NO_LIMIT THERMAL_NO_LIMIT>,
+						 <&cpu2 THERMAL_NO_LIMIT THERMAL_NO_LIMIT>,
+						 <&cpu3 THERMAL_NO_LIMIT THERMAL_NO_LIMIT>,
+						 <&cpu4 THERMAL_NO_LIMIT THERMAL_NO_LIMIT>,
+						 <&cpu5 THERMAL_NO_LIMIT THERMAL_NO_LIMIT>,
+						 <&cpu6 THERMAL_NO_LIMIT THERMAL_NO_LIMIT>,
+						 <&cpu7 THERMAL_NO_LIMIT THERMAL_NO_LIMIT>;
+			};
+		};
+
+		trips {
+			aoss_passive: trip-passive {
+				temperature = <72000>;
+				hysteresis = <2000>;
+				type = "passive";
+			};
+		};
+	};
+
+	mdm-core-thermal {
+		polling-delay-passive = <250>;
+
+		cooling-maps {
+			map0 {
+				trip = <&mdm_core_passive>;
+				cooling-device = <&cpu0 THERMAL_NO_LIMIT THERMAL_NO_LIMIT>,
+						 <&cpu1 THERMAL_NO_LIMIT THERMAL_NO_LIMIT>,
+						 <&cpu2 THERMAL_NO_LIMIT THERMAL_NO_LIMIT>,
+						 <&cpu3 THERMAL_NO_LIMIT THERMAL_NO_LIMIT>,
+						 <&cpu4 THERMAL_NO_LIMIT THERMAL_NO_LIMIT>,
+						 <&cpu5 THERMAL_NO_LIMIT THERMAL_NO_LIMIT>,
+						 <&cpu6 THERMAL_NO_LIMIT THERMAL_NO_LIMIT>,
+						 <&cpu7 THERMAL_NO_LIMIT THERMAL_NO_LIMIT>;
+			};
+		};
+
+		trips {
+			mdm_core_passive: trip-passive {
+				temperature = <72000>;
+				hysteresis = <2000>;
+				type = "passive";
+			};
+		};
+	};
+
+	q6-thermal {
+		polling-delay-passive = <250>;
+
+		cooling-maps {
+			map0 {
+				trip = <&q6_passive>;
+				cooling-device = <&cpu0 THERMAL_NO_LIMIT THERMAL_NO_LIMIT>,
+						 <&cpu1 THERMAL_NO_LIMIT THERMAL_NO_LIMIT>,
+						 <&cpu2 THERMAL_NO_LIMIT THERMAL_NO_LIMIT>,
+						 <&cpu3 THERMAL_NO_LIMIT THERMAL_NO_LIMIT>,
+						 <&cpu4 THERMAL_NO_LIMIT THERMAL_NO_LIMIT>,
+						 <&cpu5 THERMAL_NO_LIMIT THERMAL_NO_LIMIT>,
+						 <&cpu6 THERMAL_NO_LIMIT THERMAL_NO_LIMIT>,
+						 <&cpu7 THERMAL_NO_LIMIT THERMAL_NO_LIMIT>;
+			};
+		};
+
+		trips {
+			q6_passive: trip-passive {
+				temperature = <72000>;
+				hysteresis = <2000>;
+				type = "passive";
+			};
+		};
+	};
+
+	camera-thermal {
+		polling-delay-passive = <250>;
+
+		cooling-maps {
+			map0 {
+				trip = <&camera_passive>;
+				cooling-device = <&cpu0 THERMAL_NO_LIMIT THERMAL_NO_LIMIT>,
+						 <&cpu1 THERMAL_NO_LIMIT THERMAL_NO_LIMIT>,
+						 <&cpu2 THERMAL_NO_LIMIT THERMAL_NO_LIMIT>,
+						 <&cpu3 THERMAL_NO_LIMIT THERMAL_NO_LIMIT>,
+						 <&cpu4 THERMAL_NO_LIMIT THERMAL_NO_LIMIT>,
+						 <&cpu5 THERMAL_NO_LIMIT THERMAL_NO_LIMIT>,
+						 <&cpu6 THERMAL_NO_LIMIT THERMAL_NO_LIMIT>,
+						 <&cpu7 THERMAL_NO_LIMIT THERMAL_NO_LIMIT>;
+			};
+		};
+
+		trips {
+			camera_passive: trip-passive {
+				temperature = <72000>;
+				hysteresis = <2000>;
+				type = "passive";
+			};
+		};
+	};
+};
