@@ -63,6 +63,14 @@ config QCOM_QSEECOM
 
 	  Select Y here to enable the QSEECOM interface driver.
 
+config QCOM_QSEECOM_DEV
+	bool "/dev/qseecom and /dev/ion for Android vendor programs"
+	depends on QCOM_QSEECOM && ARM64
+	help
+	  The part of Qualcomm's Android interface to TrustZone that qseecomd
+	  and Keymaster need: listeners, and commands to an app that is loaded
+	  already. RobustBoot opens an installed Android's /data with it.
+
 config QCOM_QSEECOM_UEFISECAPP
 	bool "Qualcomm SEE UEFI Secure App client driver"
 	depends on QCOM_QSEECOM
