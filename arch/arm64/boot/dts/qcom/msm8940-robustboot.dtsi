@@ -35,6 +35,8 @@
 &adsp { status = "disabled"; };
 &adsp_mem { status = "disabled"; };
 &apr { status = "disabled"; };
+&camss { status = "disabled"; };
+&cci { status = "disabled"; };
 &gps_mem { status = "disabled"; };
 &gpu { status = "disabled"; };
 &ipa { status = "disabled"; };
