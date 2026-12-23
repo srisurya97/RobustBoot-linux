@@ -55,6 +55,11 @@
 &cpu_opp_table_c0 {
 	/delete-node/ opp-998400000;
 	/delete-node/ opp-1094400000;
+
+	/* the divided GPLL0: idle, and what the phone bears on all CPUs for long */
+	opp-400000000 {
+		opp-hz = /bits/ 64 <400000000>;
+	};
 };
 
 &cpu_opp_table_c1 {
@@ -62,6 +67,11 @@
 	/delete-node/ opp-1248000000;
 	/delete-node/ opp-1344000000;
 	/delete-node/ opp-1401600000;
+
+	/* the divided GPLL0: idle, and what the phone bears on all CPUs for long */
+	opp-400000000 {
+		opp-hz = /bits/ 64 <400000000>;
+	};
 };
 
 /*
