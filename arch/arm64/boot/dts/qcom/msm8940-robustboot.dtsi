@@ -31,3 +31,22 @@
 	status = "okay";
 };
 
+/* a whole system's: off, and their memory free (their drivers are not in this kernel either) */
+&adsp { status = "disabled"; };
+&adsp_mem { status = "disabled"; };
+&apr { status = "disabled"; };
+&gps_mem { status = "disabled"; };
+&gpu { status = "disabled"; };
+&ipa { status = "disabled"; };
+&lpass_codec { status = "disabled"; };
+&mba_mem { status = "disabled"; };
+&mdss { status = "disabled"; };
+&mdss_dsi0 { status = "disabled"; };
+&mdss_dsi0_phy { status = "disabled"; };
+&memshare { status = "disabled"; };
+&modem { status = "disabled"; };
+&mpss_mem { status = "disabled"; };
+&sound { status = "disabled"; };
+&venus { status = "disabled"; };
+&venus_mem { status = "disabled"; };
+&wcd_codec { status = "disabled"; };
