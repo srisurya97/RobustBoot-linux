@@ -79,7 +79,10 @@ static struct wcn36xx_cfg_val wcn36xx_cfg_vals[] = {
 	WCN36XX_CFG_VAL(BTC_STATIC_LEN_LE_WLAN, 30000),
 	WCN36XX_CFG_VAL(MAX_ASSOC_LIMIT, 10),
 	WCN36XX_CFG_VAL(ENABLE_MCC_ADAPTIVE_SCHEDULER, 0),
-	WCN36XX_CFG_VAL(ENABLE_DYNAMIC_RA_START_RATE, 133), /* MCS 5 */
+	/* 0, as in the vendor driver: the firmware chooses. From 133 (MCS 5) it steps
+	 * down only after some 20 lost frames: on a weak signal no DHCP for 30 s
+	 */
+	WCN36XX_CFG_VAL(ENABLE_DYNAMIC_RA_START_RATE, 0),
 	WCN36XX_CFG_VAL(LINK_FAIL_TX_CNT, 1000),
 };
 
