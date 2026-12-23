@@ -873,8 +873,10 @@ static int ipa_enqueue_skb(struct sk_buff *skb, struct net_device *ndev, struct 
 	if (ep->is_rx) {
 		WARN_ON(skb);
 		skb = netdev_alloc_skb(ndev, len);
-		if (!skb)
+		if (!skb) {
+			ret = -ENOMEM;
 			goto release_desc;
+		}
 	} else if (unlikely(dump)) {
 		char prefix[8] = "TX EP  ";
 
@@ -885,8 +887,10 @@ static int ipa_enqueue_skb(struct sk_buff *skb, struct net_device *ndev, struct 
 
 	dma_addr_t addr = dma_map_single(dev, skb->data, len, EP_DMA_DIR(ep));
 
-	if (dma_mapping_error(dev, addr))
+	if (dma_mapping_error(dev, addr)) {
+		ret = -ENOMEM;
 		goto free_skb;
+	}
 
 	desc.addr = addr;
 	desc.size = len;
