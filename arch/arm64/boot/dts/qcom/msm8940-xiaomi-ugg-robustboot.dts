@@ -1,3 +1,23 @@
 // SPDX-License-Identifier: BSD-3-Clause
 #include "msm8940-xiaomi-ugg.dts"
 #include "msm8940-robustboot.dtsi"
+
+/ {
+	/* the bootloader chooses the tree by these, as in the Android kernel's */
+	qcom,pmic-id = <0x10019 0x0 0x0 0x0>;
+};
+
+/*
+ * One of the two is in the phone, on the same pins, and no lk2nd before us that says which. As in the Android kernel's
+ * tree both are on: the first driver finds nobody at its address and lets go, the other one stays.
+ */
+&blsp1_i2c3 {
+	touchscreen@38 {
+		iovcc-supply = <&pm8937_l6>;
+		status = "okay";
+	};
+
+	touchscreen@5d {
+		status = "okay";
+	};
+};
