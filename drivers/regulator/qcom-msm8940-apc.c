@@ -10,9 +10,13 @@
  *
  * The values are those of Qualcomm's cpr-regulator and mem-acc-regulator (the
  * Android kernel) for MSM8940, which start with these voltages too; their
- * measuring and trimming at run time (CPR) is not here. The voltage goes up
- * before the timing and down after it. MSM8937 has other registers and other
- * values: they stop an MSM8940 dead.
+ * measuring and trimming at run time (CPR) is not here.
+ *
+ * The voltage itself is the parent supply's. The regulator core moves it: up
+ * before this driver's set_voltage_sel(), down after it, which is the order the
+ * timing needs. This driver must not call regulator_set_voltage() itself: both
+ * CPU clusters' cpufreq come here, and the core's locks would be taken in two
+ * orders (a deadlock, seen on a phone).
  */
 
 #include <linux/io.h>
@@ -20,7 +24,6 @@
 #include <linux/nvmem-consumer.h>
 #include <linux/of.h>
 #include <linux/platform_device.h>
-#include <linux/regulator/consumer.h>
 #include <linux/regulator/driver.h>
 #include <linux/regulator/of_regulator.h>
 
@@ -28,7 +31,11 @@ enum { NOMINAL, TURBO, LEVELS };
 
 #define FUSE_STEP_UV	10000
 #define SUPPLY_STEP_UV	5000
-#define SUPPLY_MAX_UV	1350000
+/*
+ * The core adds this to our voltage for the parent's, and moves the parent only
+ * if there is one: the table has the chip's voltage without it.
+ */
+#define DROPOUT_UV	5000
 
 /* the references; also the highest voltage a chip may get at that level */
 static const unsigned int apc_reference_uv[LEVELS] = { 1225000, 1350000 };
@@ -62,10 +69,10 @@ static const struct { u8 rev[2], leak[2], volt[2]; } apc_special[] = {
 };
 
 struct apc {
-	struct regulator *supply;
+	struct regulator_desc desc;
 	void __iomem *acc;
 	const u32 *turbo;
-	unsigned int uv[LEVELS];
+	unsigned int uv[LEVELS];	/* the chip's, less DROPOUT_UV */
 	unsigned int level;
 };
 
@@ -95,10 +102,8 @@ static void apc_read_chip(struct apc *apc, u64 row36, u32 row37_high, u32 row67)
 
 		uv = apc_reference_uv[i] + (f & 0x20 ? -uv : uv) + apc_margin_uv[i];
 		apc->uv[i] = clamp_t(int, roundup(uv, SUPPLY_STEP_UV),
-				     apc_floor_uv[i], apc_reference_uv[i]);
+				     apc_floor_uv[i], apc_reference_uv[i]) - DROPOUT_UV;
 	}
-	if (apc->uv[TURBO] < apc->uv[NOMINAL])
-		apc->uv[TURBO] = apc->uv[NOMINAL];
 
 	apc->turbo = apc_acc_turbo;
 	for (i = 0; i < ARRAY_SIZE(apc_special); i++)
@@ -108,30 +113,15 @@ static void apc_read_chip(struct apc *apc, u64 row36, u32 row37_high, u32 row67)
 			apc->turbo = apc_acc_turbo_special;
 }
 
-static int apc_set(struct apc *apc, unsigned int level)
-{
-	int ret;
-
-	if (level < apc->level)
-		apc_set_acc(apc, level);
-	ret = regulator_set_voltage(apc->supply, apc->uv[level], SUPPLY_MAX_UV);
-	if (ret) {
-		/* the voltage is still the old, higher one: its timing with it */
-		if (level < apc->level)
-			apc_set_acc(apc, apc->level);
-		return ret;
-	}
-	if (level > apc->level)
-		apc_set_acc(apc, level);
-	apc->level = level;
-	return 0;
-}
-
+/* The parent has the higher of the old and the new voltage while this runs */
 static int apc_set_voltage_sel(struct regulator_dev *rdev, unsigned int sel)
 {
 	struct apc *apc = rdev_get_drvdata(rdev);
 
-	return sel == apc->level ? 0 : apc_set(apc, sel);
+	if (sel != apc->level)
+		apc_set_acc(apc, sel);
+	apc->level = sel;
+	return 0;
 }
 
 static int apc_get_voltage_sel(struct regulator_dev *rdev)
@@ -146,14 +136,15 @@ static const struct regulator_ops apc_ops = {
 	.get_voltage_sel = apc_get_voltage_sel,
 };
 
-static const struct regulator_desc apc_desc = {
-	.name = "apc",
-	.type = REGULATOR_VOLTAGE,
-	.owner = THIS_MODULE,
-	.ops = &apc_ops,
-	.volt_table = apc_reference_uv,
-	.n_voltages = LEVELS,
-};
+static bool apc_acc_is(struct apc *apc, const u32 *value)
+{
+	int i;
+
+	for (i = 0; i < ACC_REGS; i++)
+		if (readl(apc->acc + apc_acc_reg[i]) != value[i])
+			return false;
+	return true;
+}
 
 static int apc_probe(struct platform_device *pdev)
 {
@@ -163,7 +154,7 @@ static int apc_probe(struct platform_device *pdev)
 	struct resource *res;
 	struct apc *apc;
 	u32 row36[2], row37_high, row67;
-	int i, ret;
+	int ret;
 
 	apc = devm_kzalloc(dev, sizeof(*apc), GFP_KERNEL);
 	if (!apc)
@@ -177,9 +168,6 @@ static int apc_probe(struct platform_device *pdev)
 	if (!apc->acc)
 		return -ENOMEM;
 
-	apc->supply = devm_regulator_get(dev, "vdd");
-	if (IS_ERR(apc->supply))
-		return dev_err_probe(dev, PTR_ERR(apc->supply), "no supply\n");
 	ret = nvmem_cell_read_u32(dev, "row36-low", &row36[0]);
 	if (!ret)
 		ret = nvmem_cell_read_u32(dev, "row36-high", &row36[1]);
@@ -192,36 +180,46 @@ static int apc_probe(struct platform_device *pdev)
 	apc_read_chip(apc, (u64)row36[1] << 32 | row36[0], row37_high, row67);
 
 	/*
-	 * The bootloader leaves the nominal timing. Anything else here is not
-	 * what this driver knows: hands off, the CPUs keep the speed they have.
+	 * The bootloader leaves the nominal timing, or after a restart the last
+	 * kernel's, turbo perhaps. Anything else is not what this driver knows:
+	 * hands off, the CPUs keep the speed they have.
 	 */
-	for (i = 0; i < ACC_REGS; i++) {
-		u32 now = readl(apc->acc + apc_acc_reg[i]);
+	if (!apc_acc_is(apc, apc_acc_nominal) && !apc_acc_is(apc, apc_acc_turbo) &&
+	    !apc_acc_is(apc, apc_acc_turbo_special))
+		return dev_err_probe(dev, -ENODEV, "unknown memory timing: %#x %#x %#x\n",
+				     readl(apc->acc + apc_acc_reg[0]),
+				     readl(apc->acc + apc_acc_reg[1]),
+				     readl(apc->acc + apc_acc_reg[2]));
 
-		if (now != apc_acc_nominal[i])
-			return dev_err_probe(dev, -ENODEV, "unknown memory timing: %#x is %#x, not %#x\n",
-					     0x01942000 + apc_acc_reg[i], now, apc_acc_nominal[i]);
-	}
-
-	/* turbo to begin with: good for any speed the CPUs may have now */
+	/*
+	 * The bootloader's voltage and speed are nominal ones: the timing with
+	 * them. The voltage stays until cpufreq asks.
+	 */
 	writel(ACC_INIT_VALUE, apc->acc + ACC_INIT);
+	apc_set_acc(apc, NOMINAL);
 	apc->level = NOMINAL;
-	ret = apc_set(apc, TURBO);
-	if (ret)
-		return dev_err_probe(dev, ret, "cannot set the voltage\n");
 
+	apc->desc = (struct regulator_desc) {
+		.name = "apc",
+		.supply_name = "vdd",
+		.type = REGULATOR_VOLTAGE,
+		.owner = THIS_MODULE,
+		.ops = &apc_ops,
+		.volt_table = apc->uv,
+		.n_voltages = LEVELS,
+		.min_dropout_uV = DROPOUT_UV,
+	};
 	config.dev = dev;
 	config.of_node = dev->of_node;
 	config.driver_data = apc;
-	config.init_data = of_get_regulator_init_data(dev, dev->of_node, &apc_desc);
-	rdev = devm_regulator_register(dev, &apc_desc, &config);
+	config.init_data = of_get_regulator_init_data(dev, dev->of_node, &apc->desc);
+	rdev = devm_regulator_register(dev, &apc->desc, &config);
 	if (IS_ERR(rdev))
 		return dev_err_probe(dev, PTR_ERR(rdev), "cannot register\n");
 
-	dev_info(dev, "nominal %u uV, turbo %u uV%s (supply now %d)\n",
-		 apc->uv[NOMINAL], apc->uv[TURBO],
-		 apc->turbo == apc_acc_turbo_special ? ", special timing" : "",
-		 regulator_get_voltage(apc->supply));
+	dev_info(dev, "nominal %u uV, turbo %u uV%s\n",
+		 apc->uv[NOMINAL] + DROPOUT_UV, apc->uv[TURBO] + DROPOUT_UV,
+		 apc->turbo == apc_acc_turbo_special ? ", special timing" : "");
 	return 0;
 }
 
