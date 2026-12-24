@@ -177,6 +177,19 @@
 	};
 };
 
+&blsp1_i2c2 {
+	/* the loudspeaker, on the codec's right headphone output */
+	speaker_amp: audio-amplifier@58 {
+		compatible = "awinic,aw87319";
+		reg = <0x58>;
+		reset-gpios = <&tlmm 124 GPIO_ACTIVE_LOW>;
+		sound-name-prefix = "Speaker Amp";
+
+		pinctrl-0 = <&speaker_amp_default>;
+		pinctrl-names = "default";
+	};
+};
+
 &blsp1_i2c3 {
 	status = "okay";
 
@@ -608,11 +621,14 @@
 &sound {
 	model = "xiaomi-santoni";
 
-	aux-devs = <&headphones_switch>;
+	aux-devs = <&headphones_switch>, <&speaker_amp>;
 	widgets =
-		"Headphone", "Headphones";
-	pin-switches = "Headphones";
+		"Headphone", "Headphones",
+		"Speaker", "Speaker";
+	pin-switches = "Headphones", "Speaker";
 	audio-routing =
+		"Speaker", "Speaker Amp OUT",
+		"Speaker Amp IN", "HPHR",
 		"Headphones", "Headphones Switch OUTL",
 		"Headphones", "Headphones Switch OUTR",
 		"Headphones Switch INL", "HPHL",
@@ -689,6 +705,13 @@
 
 	sdc2_cd_default: sdc2-cd-default-state {
 		pins = "gpio67";
+		function = "gpio";
+		drive-strength = <2>;
+		bias-disable;
+	};
+
+	speaker_amp_default: speaker-amp-default-state {
+		pins = "gpio124";
 		function = "gpio";
 		drive-strength = <2>;
 		bias-disable;
