@@ -1481,15 +1481,10 @@ static const struct v4l2_subdev_internal_ops s5k2xx_internal_ops = {
 static int s5k2xx_identify_module(struct s5k2xx *s5k2xx)
 {
 	struct i2c_client *client = v4l2_get_subdevdata(&s5k2xx->sd);
-	int ret, tries = 5;
+	int ret;
 	u32 val;
 
-	/*
-	 * Seen on santoni: no answer at first when the other camera on the same
-	 * supplies and bus is brought up at the same moment
-	 */
-	while ((ret = regmap_read(s5k2xx->rmap, S5K2XX_REG_CHIP_ID, &val)) && --tries)
-		msleep(20);
+	ret = regmap_read(s5k2xx->rmap, S5K2XX_REG_CHIP_ID, &val);
 	if (ret)
 		return ret;
 
@@ -1609,7 +1604,7 @@ static const struct regmap_config s5k2xx_regmap_config = {
 static int s5k2xx_probe(struct i2c_client *client)
 {
 	struct s5k2xx *s5k2xx;
-	int ret;
+	int ret, tries;
 
 	s5k2xx = devm_kzalloc(&client->dev, sizeof(*s5k2xx), GFP_KERNEL);
 	if (!s5k2xx)
@@ -1635,9 +1630,20 @@ static int s5k2xx_probe(struct i2c_client *client)
 
 	v4l2_i2c_subdev_init(&s5k2xx->sd, client, &s5k2xx_subdev_ops);
 
-	s5k2xx_power_on(&client->dev);
-
-	ret = s5k2xx_identify_module(s5k2xx);
+	/*
+	 * Seen on santoni: brought up at the same moment as the other camera on
+	 * its supplies and bus, the sensor does not answer, however often it is
+	 * asked. From a fresh start it does.
+	 */
+	for (tries = 5; tries; tries--) {
+		s5k2xx_power_on(&client->dev);
+		ret = s5k2xx_identify_module(s5k2xx);
+		if (!ret || tries == 1)
+			break;
+		dev_dbg(&client->dev, "no answer (%d), once more\n", ret);
+		s5k2xx_power_off(&client->dev);
+		msleep(50);
+	}
 	if (ret) {
 		dev_err(&client->dev, "failed to find sensor: %d", ret);
 		goto power_off;
