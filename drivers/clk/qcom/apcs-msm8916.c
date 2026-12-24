@@ -9,6 +9,7 @@
 #include <linux/clk.h>
 #include <linux/clk-provider.h>
 #include <linux/kernel.h>
+#include <linux/kexec.h>
 #include <linux/module.h>
 #include <linux/slab.h>
 #include <linux/platform_device.h>
@@ -160,9 +161,28 @@ static void qcom_apcs_msm8916_clk_remove(struct platform_device *pdev)
 	clk_notifier_unregister(a53cc->pclk, &a53cc->clk_nb);
 }
 
+/*
+ * kexec: the cluster goes back to GPLL0, where the bootloader leaves it. The
+ * downstream 3.18 kernels reprogram the A53 PLLs while they start, and the phone
+ * stops dead when a cluster still runs on one. cpufreq is suspended by now.
+ */
+static void qcom_apcs_msm8916_clk_shutdown(struct platform_device *pdev)
+{
+	struct clk_regmap_mux_div *a53cc = platform_get_drvdata(pdev);
+	u32 cfg;
+
+	if (!kexec_in_progress || !a53cc)
+		return;
+	if (regmap_read(a53cc->clkr.regmap, a53cc->reg_offset + 0x4, &cfg))
+		return;
+	if (((cfg >> a53cc->src_shift) & (BIT(a53cc->src_width) - 1)) != 4)
+		mux_div_set_src_div(a53cc, 4, 3);
+}
+
 static struct platform_driver qcom_apcs_msm8916_clk_driver = {
 	.probe = qcom_apcs_msm8916_clk_probe,
 	.remove = qcom_apcs_msm8916_clk_remove,
+	.shutdown = qcom_apcs_msm8916_clk_shutdown,
 	.driver = {
 		.name = "qcom-apcs-msm8916-clk",
 	},
