@@ -9,6 +9,7 @@
 #include <linux/of_platform.h>
 #include <linux/io.h>
 #include <linux/interrupt.h>
+#include <linux/kexec.h>
 #include <linux/slab.h>
 
 #include <linux/rpmsg.h>
@@ -117,6 +118,11 @@ int qcom_rpm_smd_write(struct qcom_smd_rpm *rpm,
 
 	mutex_lock(&rpm->lock);
 
+	if (!rpm->rpm_channel) {	/* closed for the next kernel */
+		ret = -ESHUTDOWN;
+		goto out;
+	}
+
 	pkt->hdr.service_type = cpu_to_le32(RPM_SERVICE_TYPE_REQUEST);
 	pkt->hdr.length = cpu_to_le32(sizeof(struct qcom_rpm_request) + count);
 
@@ -215,6 +221,29 @@ static void qcom_smd_rpm_remove(struct rpmsg_device *rpdev)
 	of_platform_depopulate(&rpdev->dev);
 }
 
+/*
+ * kexec: the channel is closed as a remote processor expects it. The downstream
+ * 3.18 kernels wait for ever for the RPM to open a channel that was never
+ * closed. Whoever wants something from the RPM after this gets an error; the
+ * devices that use it have been shut down before their parent.
+ */
+static void qcom_smd_rpm_shutdown(struct device *dev)
+{
+	struct rpmsg_device *rpdev = container_of(dev, struct rpmsg_device, dev);
+	struct qcom_smd_rpm *rpm = dev_get_drvdata(dev);
+
+	if (!kexec_in_progress || !rpm)
+		return;
+
+	mutex_lock(&rpm->lock);
+	if (rpm->rpm_channel) {
+		rpm->rpm_channel = NULL;
+		rpmsg_destroy_ept(rpdev->ept);
+		rpdev->ept = NULL;
+	}
+	mutex_unlock(&rpm->lock);
+}
+
 static const struct of_device_id qcom_smd_rpm_of_match[] = {
 	{ .compatible = "qcom,glink-smd-rpm" },
 	{ .compatible = "qcom,smd-rpm" },
@@ -252,6 +281,7 @@ static struct rpmsg_driver qcom_smd_rpm_driver = {
 	.drv  = {
 		.name  = "qcom_smd_rpm",
 		.of_match_table = qcom_smd_rpm_of_match,
+		.shutdown = qcom_smd_rpm_shutdown,
 	},
 };
 
