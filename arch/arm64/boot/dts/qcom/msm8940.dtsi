@@ -1,92 +1,295 @@
 // SPDX-License-Identifier: BSD-3-Clause
 /*
  * Copyright (c) 2023, Dang Huynh <danct12@riseup.net>
- *
- * MSM8940: MSM8937 with other clocks. From msm89x7-mainline/linux, and with
- * it what msm8937.dtsi there has and Linux does not: the CPU clocks.
  */
 
 #include "msm8937.dtsi"
 
-&cpu0 { clocks = <&apcs0>; };
-&cpu1 { clocks = <&apcs0>; };
-&cpu2 { clocks = <&apcs0>; };
-&cpu3 { clocks = <&apcs0>; };
-&cpu4 { clocks = <&apcs1>; };
-&cpu5 { clocks = <&apcs1>; };
-&cpu6 { clocks = <&apcs1>; };
-&cpu7 { clocks = <&apcs1>; };
+/delete-node/ &bam_dmux;
 
-&apcs1 {
-	clocks = <&a53pll_c1>, <&gcc GPLL0_EARLY>, <&rpmcc RPM_SMD_XO_CLK_SRC>;
-	clock-names = "pll", "aux", "ref";
-	#clock-cells = <0>;
-	assigned-clocks = <&apcs2>;
-	assigned-clock-rates = <533333333>;
+&apps_iommu {
+	/* IPA */
+	iommu-ctx@18000 {
+		compatible = "qcom,msm-iommu-v1-ns";
+		reg = <0x18000 0x1000>;
+		interrupts = <GIC_SPI 115 IRQ_TYPE_LEVEL_HIGH>;
+	};
 };
 
 &gcc {
 	compatible = "qcom,gcc-msm8940";
 };
 
+&modem {
+	compatible = "qcom,msm8940-mss-pil";
+};
+
 &rpmcc {
 	compatible = "qcom,rpmcc-msm8940", "qcom,rpmcc";
 };
 
+&qfprom {
+	apc_row36_low: apc-row36-low@120 {
+		reg = <0x120 0x4>;
+	};
+
+	apc_row36_high: apc-row36-high@124 {
+		reg = <0x124 0x4>;
+	};
+
+	apc_row37_high: apc-row37-high@12c {
+		reg = <0x12c 0x4>;
+	};
+
+	apc_row67_low: apc-row67-low@218 {
+		reg = <0x218 0x4>;
+	};
+};
+
 &soc {
-	a53pll_c1: clock@b016000 {
-		compatible = "qcom,msm8939-a53pll";
-		reg = <0x0b016000 0x40>;
-		clocks = <&xo_board>;
-		clock-names = "xo";
-		#clock-cells = <0>;
-		operating-points-v2 = <&pll_opp_table_c1>;
+	vdd_apc: regulator@1942000 {
+		compatible = "robustboot,msm8940-apc";
+		reg = <0x01942000 0x1000>;
+		vdd-supply = <&pm8937_s5>;
+		nvmem-cells = <&apc_row36_low>, <&apc_row36_high>,
+			      <&apc_row37_high>, <&apc_row67_low>;
+		nvmem-cell-names = "row36-low", "row36-high", "row37-high", "row67-low";
+		regulator-name = "vdd_apc";
+		regulator-min-microvolt = <1050000>;
+		regulator-max-microvolt = <1350000>;
+		regulator-always-on;
+		regulator-boot-on;
+	};
 
-		pll_opp_table_c1: opp-table {
-			compatible = "operating-points-v2";
+	ipa: ipa@7900000 {
+		compatible = "qcom,ipa-lite-v2.6";
+		reg = <0x7900000 0x47000>;
+		clocks = <&rpmcc RPM_SMD_IPA_CLK>;
+		interrupts = <GIC_SPI 228 IRQ_TYPE_EDGE_RISING>,
+			     <GIC_SPI 230 IRQ_TYPE_LEVEL_HIGH>;
+		interrupt-names = "ipa", "dma";
+		iommus = <&apps_iommu 0x18>;
+		modem-remoteproc = <&modem>;
 
-			opp-960000000 { opp-hz = /bits/ 64 <960000000>; };
-			opp-1094400000 { opp-hz = /bits/ 64 <1094400000>; };
-			opp-1209600000 { opp-hz = /bits/ 64 <1209600000>; };
-			opp-1248000000 { opp-hz = /bits/ 64 <1248000000>; };
-			opp-1344000000 { opp-hz = /bits/ 64 <1344000000>; };
-			opp-1401600000 { opp-hz = /bits/ 64 <1401600000>; };
+		status = "disabled";
+	};
+};
+
+/*
+ * All eight are Cortex-A53, but one cluster runs at up to 1.4 GHz and the
+ * other at 1.09: with this the scheduler takes the speed into account and
+ * gives heavy work to the fast ones.
+ */
+&cpu0 {
+	cpu-supply = <&vdd_apc>;
+	capacity-dmips-mhz = <1024>;
+};
+
+&cpu1 {
+	cpu-supply = <&vdd_apc>;
+	capacity-dmips-mhz = <1024>;
+};
+
+&cpu2 {
+	cpu-supply = <&vdd_apc>;
+	capacity-dmips-mhz = <1024>;
+};
+
+&cpu3 {
+	cpu-supply = <&vdd_apc>;
+	capacity-dmips-mhz = <1024>;
+};
+
+&cpu4 {
+	cpu-supply = <&vdd_apc>;
+	capacity-dmips-mhz = <1024>;
+};
+
+&cpu5 {
+	cpu-supply = <&vdd_apc>;
+	capacity-dmips-mhz = <1024>;
+};
+
+&cpu6 {
+	cpu-supply = <&vdd_apc>;
+	capacity-dmips-mhz = <1024>;
+};
+
+&cpu7 {
+	cpu-supply = <&vdd_apc>;
+	capacity-dmips-mhz = <1024>;
+};
+
+/*
+ * The voltages only choose the level: up to 1.22 V is nominal, above is turbo.
+ * vdd_apc gives this chips own (its fuses) and sets the memory timing with it.
+ * 400 MHz is GPLL0, divided. The CCI would need turbo all the time to go
+ * faster.
+ */
+&apcs1 {
+	assigned-clock-rates = <400000000>;
+};
+
+&cpu_opp_table_c0 {
+	opp-400000000 {
+		opp-hz = /bits/ 64 <400000000>;
+		opp-microvolt = <1050000 1050000 1350000>;
+	};
+
+	opp-768000000 {
+		opp-microvolt = <1050000 1050000 1350000>;
+	};
+
+	opp-902400000 {
+		opp-microvolt = <1050000 1050000 1350000>;
+	};
+
+	opp-998400000 {
+		opp-microvolt = <1230000 1230000 1350000>;
+	};
+
+	opp-1094400000 {
+		opp-microvolt = <1230000 1230000 1350000>;
+	};
+};
+
+&cpu_opp_table_c1 {
+	opp-400000000 {
+		opp-hz = /bits/ 64 <400000000>;
+		opp-microvolt = <1050000 1050000 1350000>;
+	};
+
+	opp-960000000 {
+		opp-microvolt = <1050000 1050000 1350000>;
+	};
+
+	opp-1094400000 {
+		opp-microvolt = <1050000 1050000 1350000>;
+	};
+
+	opp-1209600000 {
+		opp-microvolt = <1230000 1230000 1350000>;
+	};
+
+	opp-1248000000 {
+		opp-microvolt = <1230000 1230000 1350000>;
+	};
+
+	opp-1344000000 {
+		opp-microvolt = <1230000 1230000 1350000>;
+	};
+
+	opp-1401600000 {
+		opp-microvolt = <1230000 1230000 1350000>;
+	};
+};
+
+/*
+ * msm8937.dtsi switches the phone off when one of these reaches 85 degrees and
+ * slows nothing down before; eight busy CPUs got there in 13 minutes (santoni).
+ */
+&thermal_zones {
+	aoss-thermal {
+		polling-delay-passive = <250>;
+
+		cooling-maps {
+			map0 {
+				trip = <&aoss_passive>;
+				cooling-device = <&cpu0 THERMAL_NO_LIMIT THERMAL_NO_LIMIT>,
+						 <&cpu1 THERMAL_NO_LIMIT THERMAL_NO_LIMIT>,
+						 <&cpu2 THERMAL_NO_LIMIT THERMAL_NO_LIMIT>,
+						 <&cpu3 THERMAL_NO_LIMIT THERMAL_NO_LIMIT>,
+						 <&cpu4 THERMAL_NO_LIMIT THERMAL_NO_LIMIT>,
+						 <&cpu5 THERMAL_NO_LIMIT THERMAL_NO_LIMIT>,
+						 <&cpu6 THERMAL_NO_LIMIT THERMAL_NO_LIMIT>,
+						 <&cpu7 THERMAL_NO_LIMIT THERMAL_NO_LIMIT>;
+			};
+		};
+
+		trips {
+			aoss_passive: trip-passive {
+				temperature = <72000>;
+				hysteresis = <2000>;
+				type = "passive";
+			};
 		};
 	};
 
-	apcs0: mailbox@b111000 {
-		compatible = "qcom,msm8939-apcs-kpss-global", "syscon";
-		reg = <0x0b111000 0x1000>;
-		#mbox-cells = <1>;
-		clocks = <&a53pll_c0>, <&gcc GPLL0_EARLY>, <&rpmcc RPM_SMD_XO_CLK_SRC>;
-		clock-names = "pll", "aux", "ref";
-		#clock-cells = <0>;
-	};
+	mdm-core-thermal {
+		polling-delay-passive = <250>;
 
-	a53pll_c0: clock@b116000 {
-		compatible = "qcom,msm8939-a53pll";
-		reg = <0x0b116000 0x40>;
-		clocks = <&xo_board>;
-		clock-names = "xo";
-		#clock-cells = <0>;
-		operating-points-v2 = <&pll_opp_table_c0>;
+		cooling-maps {
+			map0 {
+				trip = <&mdm_core_passive>;
+				cooling-device = <&cpu0 THERMAL_NO_LIMIT THERMAL_NO_LIMIT>,
+						 <&cpu1 THERMAL_NO_LIMIT THERMAL_NO_LIMIT>,
+						 <&cpu2 THERMAL_NO_LIMIT THERMAL_NO_LIMIT>,
+						 <&cpu3 THERMAL_NO_LIMIT THERMAL_NO_LIMIT>,
+						 <&cpu4 THERMAL_NO_LIMIT THERMAL_NO_LIMIT>,
+						 <&cpu5 THERMAL_NO_LIMIT THERMAL_NO_LIMIT>,
+						 <&cpu6 THERMAL_NO_LIMIT THERMAL_NO_LIMIT>,
+						 <&cpu7 THERMAL_NO_LIMIT THERMAL_NO_LIMIT>;
+			};
+		};
 
-		pll_opp_table_c0: opp-table {
-			compatible = "operating-points-v2";
-
-			opp-768000000 { opp-hz = /bits/ 64 <768000000>; };
-			opp-902400000 { opp-hz = /bits/ 64 <902400000>; };
-			opp-998400000 { opp-hz = /bits/ 64 <998400000>; };
-			opp-1094400000 { opp-hz = /bits/ 64 <1094400000>; };
+		trips {
+			mdm_core_passive: trip-passive {
+				temperature = <72000>;
+				hysteresis = <2000>;
+				type = "passive";
+			};
 		};
 	};
 
-	apcs2: mailbox@b1d1000 {
-		compatible = "qcom,msm8939-apcs-kpss-global", "syscon";
-		reg = <0x0b1d1000 0x1000>;
-		#mbox-cells = <1>;
-		clocks = <&gcc GPLL0_EARLY>, <&gcc GPLL0_EARLY>, <&rpmcc RPM_SMD_XO_CLK_SRC>;
-		clock-names = "pll", "aux", "ref";
-		#clock-cells = <0>;
+	q6-thermal {
+		polling-delay-passive = <250>;
+
+		cooling-maps {
+			map0 {
+				trip = <&q6_passive>;
+				cooling-device = <&cpu0 THERMAL_NO_LIMIT THERMAL_NO_LIMIT>,
+						 <&cpu1 THERMAL_NO_LIMIT THERMAL_NO_LIMIT>,
+						 <&cpu2 THERMAL_NO_LIMIT THERMAL_NO_LIMIT>,
+						 <&cpu3 THERMAL_NO_LIMIT THERMAL_NO_LIMIT>,
+						 <&cpu4 THERMAL_NO_LIMIT THERMAL_NO_LIMIT>,
+						 <&cpu5 THERMAL_NO_LIMIT THERMAL_NO_LIMIT>,
+						 <&cpu6 THERMAL_NO_LIMIT THERMAL_NO_LIMIT>,
+						 <&cpu7 THERMAL_NO_LIMIT THERMAL_NO_LIMIT>;
+			};
+		};
+
+		trips {
+			q6_passive: trip-passive {
+				temperature = <72000>;
+				hysteresis = <2000>;
+				type = "passive";
+			};
+		};
+	};
+
+	camera-thermal {
+		polling-delay-passive = <250>;
+
+		cooling-maps {
+			map0 {
+				trip = <&camera_passive>;
+				cooling-device = <&cpu0 THERMAL_NO_LIMIT THERMAL_NO_LIMIT>,
+						 <&cpu1 THERMAL_NO_LIMIT THERMAL_NO_LIMIT>,
+						 <&cpu2 THERMAL_NO_LIMIT THERMAL_NO_LIMIT>,
+						 <&cpu3 THERMAL_NO_LIMIT THERMAL_NO_LIMIT>,
+						 <&cpu4 THERMAL_NO_LIMIT THERMAL_NO_LIMIT>,
+						 <&cpu5 THERMAL_NO_LIMIT THERMAL_NO_LIMIT>,
+						 <&cpu6 THERMAL_NO_LIMIT THERMAL_NO_LIMIT>,
+						 <&cpu7 THERMAL_NO_LIMIT THERMAL_NO_LIMIT>;
+			};
+		};
+
+		trips {
+			camera_passive: trip-passive {
+				temperature = <72000>;
+				hysteresis = <2000>;
+				type = "passive";
+			};
+		};
 	};
 };

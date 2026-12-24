@@ -1,9 +1,6 @@
 // SPDX-License-Identifier: BSD-3-Clause
 /*
  * Copyright (c) 2023, Dang Huynh <danct12@riseup.net>
- *
- * From msm89x7-mainline/linux (also by Barnabas Czeman), without what Linux has no
- * driver or node for, and without display, sound, modem and camera.
  */
 
 /dts-v1/;
@@ -14,7 +11,7 @@
 #include "msm8940.dtsi"
 #include "pm8937.dtsi"
 #include "pmi8950.dtsi"
-#include "pmi8950-charger.dtsi"
+#include "msm8937-qdsp6.dtsi"
 
 / {
 	model = "Xiaomi Redmi 4X (santoni)";
@@ -28,6 +25,14 @@
 		serial0 = &blsp1_uart2;
 		mmc0 = &sdhc_1;
 		mmc1 = &sdhc_2;
+	};
+
+	headphones_switch: audio-switch {
+		compatible = "simple-audio-amplifier";
+		enable-gpios = <&tlmm 129 GPIO_ACTIVE_HIGH>;
+		sound-name-prefix = "Headphones Switch";
+		pinctrl-0 = <&headphones_switch_default>;
+		pinctrl-names = "default";
 	};
 
 	battery: battery {
@@ -64,6 +69,13 @@
 			power-domains = <&gcc MDSS_GDSC>;
 			status = "disabled";
 		};
+	};
+
+	multi-led {
+		compatible = "leds-group-multicolor";
+		color = <LED_COLOR_ID_RGB>;
+		function = LED_FUNCTION_STATUS;
+		leds = <&led0>, <&led1>, <&led2>;
 	};
 
 	reserved-memory {
@@ -105,6 +117,18 @@
 	};
 };
 
+&adsp {
+	status = "okay";
+};
+
+&adsp_mem {
+	status = "okay";
+};
+
+&apr {
+	status = "okay";
+};
+
 &blsp1_i2c2 {
 	status = "okay";
 
@@ -117,21 +141,21 @@
 		vcc-supply = <&pm8937_l10>;
 		vio-supply = <&pm8937_l5>;
 
-		led@0 {
+		led0: led@0 {
 			reg = <0>;
 			function = LED_FUNCTION_STATUS;
 			led-max-microamp = <5000>;
 			color = <LED_COLOR_ID_RED>;
 		};
 
-		led@1 {
+		led1: led@1 {
 			reg = <1>;
 			function = LED_FUNCTION_STATUS;
 			led-max-microamp = <5000>;
 			color = <LED_COLOR_ID_GREEN>;
 		};
 
-		led@2 {
+		led2: led@2 {
 			reg = <2>;
 			function = LED_FUNCTION_STATUS;
 			led-max-microamp = <5000>;
@@ -143,11 +167,11 @@
 &blsp1_i2c3 {
 	status = "okay";
 
-	touchscreen@38 {
-		compatible = "edt,edt-ft5406";
-		reg = <0x38>;
+	touchscreen@3e {
+		compatible = "edt,edt-ft5306";
+		reg = <0x3e>;
 
-		interrupts-extended = <&tlmm 65 IRQ_TYPE_EDGE_FALLING>;
+		interrupts-extended = <&tlmm 65 IRQ_TYPE_LEVEL_LOW>;
 		reset-gpios = <&tlmm 64 GPIO_ACTIVE_LOW>;
 		vcc-supply = <&pm8937_l10>;
 		iovcc-supply = <&pm8937_l5>;
@@ -163,6 +187,192 @@
 };
 
 &blsp1_uart2 {
+	status = "okay";
+};
+
+/*
+ * Pins and supplies as in Android's device tree. The factories used two sets
+ * of sensors: these (ofilm), or an OV13855 and an S5K5E8 (sunny), for which
+ * there is no driver here.
+ */
+&camss {
+	vdda-supply = <&pm8937_l2>;
+	status = "okay";
+
+	ports {
+		port@0 {
+			reg = <0>;
+
+			csiphy0_ep: endpoint {
+				clock-lanes = <7>;
+				data-lanes = <0 1 2 3>;
+				remote-endpoint = <&rear_cam_ep>;
+			};
+		};
+
+		port@1 {
+			reg = <1>;
+
+			csiphy1_ep: endpoint {
+				clock-lanes = <7>;
+				data-lanes = <0 1>;
+				remote-endpoint = <&front_cam_ep>;
+			};
+		};
+	};
+};
+
+&cci {
+	pinctrl-0 = <&cci0_default>;
+	pinctrl-names = "default";
+	status = "okay";
+};
+
+&cci_i2c0 {
+	camera-sensor@10 {
+		compatible = "samsung,s5k3l8";
+		reg = <0x10>;
+
+		clocks = <&gcc GCC_CAMSS_MCLK0_CLK>;
+		clock-frequency = <24000000>;
+
+		pinctrl-0 = <&cam_sensor_rear_default>, <&camss_mclk0_default>;
+		pinctrl-names = "default";
+
+		reset-gpios = <&tlmm 36 GPIO_ACTIVE_LOW>;
+
+		avdd-supply = <&pm8937_l22>;
+		dvdd-supply = <&pm8937_l23>;
+		vio-supply = <&pm8937_l6>;
+		aux-supply = <&pm8937_l17>;
+
+		orientation = <1>;
+		rotation = <270>;
+
+		port {
+			rear_cam_ep: endpoint {
+				data-lanes = <0 1 2 3>;
+				remote-endpoint = <&csiphy0_ep>;
+			};
+		};
+	};
+
+	camera-sensor@36 {
+		compatible = "ovti,ov5675";
+		reg = <0x36>;
+
+		clocks = <&gcc GCC_CAMSS_MCLK2_CLK>;
+		assigned-clocks = <&gcc GCC_CAMSS_MCLK2_CLK>;
+		assigned-clock-rates = <19200000>;
+
+		pinctrl-0 = <&cam_sensor_front_default>, <&camss_mclk2_default>;
+		pinctrl-names = "default";
+
+		reset-gpios = <&tlmm 40 GPIO_ACTIVE_LOW>;
+
+		avdd-supply = <&pm8937_l22>;
+		dvdd-supply = <&pm8937_l23>;
+		dovdd-supply = <&pm8937_l6>;
+
+		orientation = <0>;
+		rotation = <90>;
+
+		port {
+			front_cam_ep: endpoint {
+				data-lanes = <1 2>;
+				link-frequencies = /bits/ 64 <450000000>;
+				remote-endpoint = <&csiphy1_ep>;
+			};
+		};
+	};
+};
+
+&gps_mem {
+	status = "okay";
+};
+
+&gpu {
+	status = "okay";
+};
+
+&ibb {
+	regulator-min-microvolt = <5500000>;
+	regulator-max-microvolt = <5500000>;
+};
+
+&ipa {
+	status = "okay";
+};
+
+&lab {
+	regulator-min-microvolt = <5500000>;
+	regulator-max-microvolt = <5500000>;
+};
+
+&lpass_codec{
+	status = "okay";
+};
+
+&mba_mem {
+	status = "okay";
+};
+
+&mdss {
+	status = "okay";
+};
+
+&mdss_dsi0 {
+	vdda-supply = <&pm8937_l2>;
+
+	status = "okay";
+
+	panel: panel@0 {
+		compatible = "xiaomi,santoni-panel";
+		reg = <0>;
+
+		reset-gpios = <&tlmm 60 GPIO_ACTIVE_LOW>;
+		backlight = <&pmi8950_wled>;
+
+		pinctrl-0 = <&panel_default>;
+		pinctrl-names = "default";
+
+		vdd-supply = <&pm8937_l17>;
+		vddio-supply = <&pm8937_l6>;
+		vsn-supply = <&ibb>;
+		vsp-supply = <&lab>;
+
+		port {
+			panel_in: endpoint {
+				remote-endpoint = <&mdss_dsi0_out>;
+			};
+		};
+	};
+};
+
+&mdss_dsi0_out {
+	data-lanes = <0 1 2 3>;
+	remote-endpoint = <&panel_in>;
+};
+
+&mdss_dsi0_phy {
+	vddio-supply = <&pm8937_l6>;
+	qcom,dsi-phy-regulator-ldo-mode;
+
+	status = "okay";
+};
+
+&memshare {
+	status = "okay";
+};
+
+&modem {
+	mss-supply = <&pm8937_s1>;
+	pll-supply = <&pm8937_l7>;
+	status = "okay";
+};
+
+&mpss_mem {
+	reg = <0x0 0x86800000 0x0 0x5600000>;
 	status = "okay";
 };
 
@@ -184,6 +394,35 @@
 &pmi8950_fg {
 	monitored-battery = <&battery>;
 	power-supplies = <&pmi8950_smbcharger>;
+	status = "okay";
+};
+
+&pmi8950_flash {
+	#address-cells = <1>;
+	#size-cells = <0>;
+	status = "okay";
+
+	led@0 {
+		reg = <0>;
+		function = LED_FUNCTION_FLASH;
+		color = <LED_COLOR_ID_WHITE>;
+		led-max-microamp = <200000>;
+		flash-max-microamp = <1000000>;
+		flash-max-timeout-us = <1280000>;
+	};
+};
+
+&pmi8950_haptics {
+	qcom,actuator-type = <HAP_TYPE_ERM>;
+	qcom,brake-pattern = <0x3 0x3 0x0 0x0>;
+	qcom,wave-play-rate-us = <5263>;
+	qcom,wave-shape = <HAP_WAVE_SQUARE>;
+	qcom,vmax-millivolt = <2700>;
+
+	status = "okay";
+};
+
+&pmi8950_labibb {
 	status = "okay";
 };
 
@@ -348,14 +587,86 @@
 	clock-frequency = <32768>;
 };
 
+&sound {
+	model = "xiaomi-santoni";
+
+	aux-devs = <&headphones_switch>;
+	widgets =
+		"Headphone", "Headphones";
+	pin-switches = "Headphones";
+	audio-routing =
+		"Headphones", "Headphones Switch OUTL",
+		"Headphones", "Headphones Switch OUTR",
+		"Headphones Switch INL", "HPHL",
+		"Headphones Switch INR", "HPHR",
+		"AMIC1", "MIC BIAS External1",
+		"AMIC2", "MIC BIAS Internal2",
+		"AMIC3", "MIC BIAS External1",
+		"MM_DL1", "MultiMedia1 Playback",
+		"MM_DL3", "MultiMedia3 Playback",
+		"MM_DL4", "MultiMedia4 Playback",
+		"MultiMedia2 Capture", "MM_UL2";
+
+	status = "okay";
+};
+
 &tlmm {
 	gpio-reserved-ranges = <0 4>, <20 4>;
+
+	cam_sensor_front_default: cam-sensor-front-default-state {
+		reset-pins {
+			pins = "gpio40";
+			function = "gpio";
+			drive-strength = <2>;
+			bias-disable;
+		};
+
+		standby-pins {
+			pins = "gpio39";
+			function = "gpio";
+			drive-strength = <2>;
+			bias-disable;
+			output-high;
+		};
+	};
+
+	cam_sensor_rear_default: cam-sensor-rear-default-state {
+		reset-pins {
+			pins = "gpio36";
+			function = "gpio";
+			drive-strength = <2>;
+			bias-disable;
+		};
+
+		standby-pins {
+			pins = "gpio35";
+			function = "gpio";
+			drive-strength = <2>;
+			bias-disable;
+			output-high;
+		};
+	};
 
 	gpio_keys_default: gpio-keys-default-state {
 		pins = "gpio91";
 		function = "gpio";
 		drive-strength = <2>;
 		bias-pull-up;
+	};
+
+	headphones_switch_default: headphones-switch-default-state {
+		pins = "gpio129";
+		function = "gpio";
+		drive-strength = <2>;
+		bias-disable;
+	};
+
+	panel_default: panel-default-state {
+		pins = "gpio60";
+		function = "gpio";
+		drive-strength = <8>;
+		bias-disable;
+		output-high;
 	};
 
 	sdc2_cd_default: sdc2-cd-default-state {
@@ -384,6 +695,26 @@
 	vdd-supply = <&pm8937_l2>;
 	vdda1p8-supply = <&pm8937_l7>;
 	vdda3p3-supply = <&pm8937_l13>;
+	status = "okay";
+};
+
+&venus {
+	status = "okay";
+};
+
+&venus_mem {
+	status = "okay";
+};
+
+&wcd_codec {
+	qcom,hphl-jack-type-normally-open;
+	qcom,mbhc-vthreshold-high = <75 225 450 510 540>;
+	qcom,mbhc-vthreshold-low = <25 200 325 500 530>;
+	qcom,micbias1-ext-cap;
+
+	vdd-cdc-io-supply = <&pm8937_l5>;
+	vdd-cdc-tx-rx-cx-supply = <&pm8937_s4>;
+	vdd-micbias-supply = <&pm8937_l13>;
 	status = "okay";
 };
 

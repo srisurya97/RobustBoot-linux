@@ -13,6 +13,7 @@
 #include <linux/irqdomain.h>
 #include <linux/irq.h>
 #include <linux/kernel.h>
+#include <linux/kexec.h>
 #include <linux/module.h>
 #include <linux/of.h>
 #include <linux/of_address.h>
@@ -2165,9 +2166,51 @@ static const struct of_device_id spmi_pmic_arb_match_table[] = {
 };
 MODULE_DEVICE_TABLE(of, spmi_pmic_arb_match_table);
 
+/*
+ * kexec: the interrupts that were switched on here go off again, in the PMIC and
+ * in the arbiter, as the bootloader leaves them. One that comes between the two
+ * kernels is unknown to the next one: it is raised for ever as soon as the
+ * chained handler is there, and the start ends in spmi_pmic_arb_probe().
+ */
+static void spmi_pmic_arb_shutdown(struct platform_device *pdev)
+{
+	struct spmi_pmic_arb *pmic_arb = platform_get_drvdata(pdev);
+	const struct pmic_arb_ver_ops *ver_ops;
+	u8 off[] = { 0xff };
+	int b, i;
+
+	if (!kexec_in_progress || !pmic_arb)
+		return;
+
+	ver_ops = pmic_arb->ver_ops;
+	for (b = 0; b < pmic_arb->buses_available; b++) {
+		struct spmi_pmic_arb_bus *bus = pmic_arb->buses[b];
+
+		disable_irq(bus->irq);
+		for (i = bus->min_apid; i <= bus->max_apid; i++) {
+			u16 ppid = bus->apid_data[i].ppid;
+			u16 per = (ppid & 0xff) << 8;
+
+			if (bus->apid_data[i].irq_ee != pmic_arb->ee ||
+			    !(readl_relaxed(ver_ops->acc_enable(bus, i)) &
+			      SPMI_PIC_ACC_ENABLE_BIT))
+				continue;
+			pmic_arb_write_cmd(bus->spmic, SPMI_CMD_EXT_WRITEL,
+					   ppid >> 8, per + QPNPINT_REG_EN_CLR,
+					   off, 1);
+			pmic_arb_write_cmd(bus->spmic, SPMI_CMD_EXT_WRITEL,
+					   ppid >> 8, per + QPNPINT_REG_LATCHED_CLR,
+					   off, 1);
+			writel_relaxed(0, ver_ops->acc_enable(bus, i));
+			writel(0xff, ver_ops->irq_clear(bus, i));
+		}
+	}
+}
+
 static struct platform_driver spmi_pmic_arb_driver = {
 	.probe		= spmi_pmic_arb_probe,
 	.remove		= spmi_pmic_arb_remove,
+	.shutdown	= spmi_pmic_arb_shutdown,
 	.driver		= {
 		.name	= "spmi_pmic_arb",
 		.of_match_table = spmi_pmic_arb_match_table,
