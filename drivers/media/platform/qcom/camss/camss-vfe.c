@@ -1871,6 +1871,14 @@ int msm_vfe_subdev_init(struct camss *camss, struct vfe_device *vfe,
 			return PTR_ERR(vfe->genpd);
 	}
 
+	/*
+	 * A performance state from the device tree (required-opps) counts from
+	 * the attaching on, used or not. Once on and off, and it comes and
+	 * goes with the domain.
+	 */
+	if (vfe->genpd && !pm_runtime_resume_and_get(vfe->genpd))
+		pm_runtime_put_sync(vfe->genpd);
+
 	/* Memory */
 
 	vfe->base = devm_platform_ioremap_resource_byname(pdev, res->reg[0]);
