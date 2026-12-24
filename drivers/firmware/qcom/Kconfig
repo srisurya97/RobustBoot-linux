@@ -87,4 +87,12 @@ config QCOM_QSEECOM_UEFISECAPP
 	  Select Y here to provide access to EFI variables on the aforementioned
 	  platforms.
 
+config QCOM_BOOTLOADER_PANEL
+	bool "Choose the display panel by the bootloader's command line"
+	depends on ARCH_QCOM && OF
+	help
+	  Phones of one model come with panels of several makers. Their
+	  bootloader names the one it found (mdss_mdp.panel=); with this,
+	  the panel node of the device tree is set to it at the start.
+
 endmenu

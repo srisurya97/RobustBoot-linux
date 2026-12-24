@@ -12,3 +12,4 @@ obj-$(CONFIG_QCOM_QSEECOM_DEV)	+= qcom_qseecom_dev.o
 obj-$(CONFIG_QCOM_QSEECOM_UEFISECAPP) += qcom_qseecom_uefisecapp.o
 obj-$(CONFIG_QCOM_PAS)		+= qcom_pas.o
 obj-$(CONFIG_QCOM_PAS_TEE)	+= qcom_pas_tee.o
+obj-$(CONFIG_QCOM_BOOTLOADER_PANEL)	+= qcom_bootloader_panel.o
