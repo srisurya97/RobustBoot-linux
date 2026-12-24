@@ -29,6 +29,11 @@
 };
 
 &qfprom {
+	gpu_speed_bin: gpu-speed-bin@177 {
+		reg = <0x177 0x1>;
+		bits = <7 1>;
+	};
+
 	apc_row36_low: apc-row36-low@120 {
 		reg = <0x120 0x4>;
 	};
@@ -291,5 +296,31 @@
 				type = "passive";
 			};
 		};
+	};
+};
+
+/* faster than MSM8937's: 475 MHz, or 500 where the fuse says so; the voltage step above turbo */
+&gpu {
+	nvmem-cells = <&gpu_speed_bin>;
+	nvmem-cell-names = "speed_bin";
+};
+
+&gpu_opp_table {
+	opp-475000000 {
+		opp-hz = /bits/ 64 <475000000>;
+		opp-supported-hw = <0x1>;
+		required-opps = <&rpmpd_opp_binning>;
+	};
+
+	opp-500000000 {
+		opp-hz = /bits/ 64 <500000000>;
+		opp-supported-hw = <0x2>;
+		required-opps = <&rpmpd_opp_binning>;
+	};
+};
+
+&rpmpd_opp_table {
+	rpmpd_opp_binning: opp10 {
+		opp-level = <RPM_SMD_LEVEL_BINNING>;
 	};
 };

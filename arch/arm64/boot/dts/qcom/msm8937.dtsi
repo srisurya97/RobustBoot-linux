@@ -1240,6 +1240,8 @@
 				      "dsi0pllbyte",
 				      "dsi1pll",
 				      "dsi1pllbyte";
+			/* its power switches hang on VDD_CX: what they feed can ask for a voltage */
+			power-domains = <&rpmpd RPMPD_VDDCX>;
 		};
 
 		tcsr_mutex: hwlock@1905000 {
@@ -1537,6 +1539,8 @@
 					  "vfe0",
 					  "vfe1";
 			power-domains = <&gcc VFE0_GDSC>, <&gcc VFE1_GDSC>;
+			/* while it runs: enough for its fastest clocks */
+			required-opps = <&rpmpd_opp_nom_plus>, <&rpmpd_opp_nom_plus>;
 			clocks = <&gcc GCC_CAMSS_TOP_AHB_CLK>,
 				 <&gcc GCC_CAMSS_ISPIF_AHB_CLK>,
 				 <&gcc GCC_CAMSS_MICRO_AHB_CLK>,
@@ -1648,20 +1652,22 @@
 			interrupts = <GIC_SPI 44 IRQ_TYPE_LEVEL_HIGH>;
 			iommus = <&apps_iommu 0x16>;
 			memory-region = <&venus_mem>;
-			power-domains = <&gcc VENUS_GDSC>, <&gcc VENUS_CORE0_GDSC>;
-			power-domain-names = "venus", "vcodec0";
+			power-domains = <&gcc VENUS_GDSC>, <&gcc VENUS_CORE0_GDSC>,
+					<&rpmpd RPMPD_VDDCX>;
+			power-domain-names = "venus", "vcodec0", "cx";
+			operating-points-v2 = <&venus_opp_table>;
 
 			venus_opp_table: opp-table {
 				compatible = "operating-points-v2";
 
 				opp-166150000 {
 					opp-hz = /bits/ 64 <166150000>;
-					required-opps = <&rpmpd_opp_min_svs>;
+					required-opps = <&rpmpd_opp_svs>;
 				};
 
 				opp-240000000 {
 					opp-hz = /bits/ 64 <240000000>;
-					required-opps = <&rpmpd_opp_low_svs>;
+					required-opps = <&rpmpd_opp_svs_plus>;
 				};
 
 				opp-308571428 {
