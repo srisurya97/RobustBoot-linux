@@ -2,7 +2,13 @@
 #include "msm8940-xiaomi-santoni.dts"
 #include "msm8940-robustboot.dtsi"
 
-/ {
-	/* the bootloader chooses the tree by these, as in the Android kernel's */
-	qcom,pmic-id = <0x10019 0x10011 0x0 0x0>;
+/* no display driver in this kernel: all of the bootloader's clocks stay */
+&framebuffer0 {
+	clocks = <&gcc GCC_MDSS_AHB_CLK>,
+		 <&gcc GCC_MDSS_AXI_CLK>,
+		 <&gcc GCC_MDSS_VSYNC_CLK>,
+		 <&gcc GCC_MDSS_MDP_CLK>,
+		 <&gcc GCC_MDSS_BYTE0_CLK>,
+		 <&gcc GCC_MDSS_PCLK0_CLK>,
+		 <&gcc GCC_MDSS_ESC0_CLK>;
 };

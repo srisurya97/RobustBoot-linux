@@ -20,6 +20,8 @@
 
 	qcom,msm-id = <QCOM_ID_MSM8940 0x0>;
 	qcom,board-id = <0x1000b 1>, <0x2000b 1>;
+	/* the phone's own bootloader looks at this one too */
+	qcom,pmic-id = <0x10019 0x10011 0x0 0x0>;
 
 	aliases {
 		serial0 = &blsp1_uart2;
@@ -59,15 +61,17 @@
 			stride = <(720 * 3)>;
 			format = "r8g8b8";
 
+			/*
+			 * Not the byte and pixel clocks: they come from the DSI PLL,
+			 * which the display's driver takes over. Held here meanwhile,
+			 * they could not be moved.
+			 */
 			clocks = <&gcc GCC_MDSS_AHB_CLK>,
 				 <&gcc GCC_MDSS_AXI_CLK>,
 				 <&gcc GCC_MDSS_VSYNC_CLK>,
 				 <&gcc GCC_MDSS_MDP_CLK>,
-				 <&gcc GCC_MDSS_BYTE0_CLK>,
-				 <&gcc GCC_MDSS_PCLK0_CLK>,
 				 <&gcc GCC_MDSS_ESC0_CLK>;
 			power-domains = <&gcc MDSS_GDSC>;
-			status = "disabled";
 		};
 	};
 
@@ -85,6 +89,15 @@
 		reserved@84a00000 {
 			reg = <0x0 0x84a00000 0x0 0x1900000>;
 			no-map;
+		};
+
+		/* same place and sizes as in Android's 4.19 kernel: each reads the other's log */
+		ramoops@b0000000 {
+			compatible = "ramoops";
+			reg = <0x0 0xb0000000 0x0 0x800000>;
+			record-size = <0x200000>;
+			console-size = <0x200000>;
+			pmsg-size = <0x200000>;
 		};
 
 		framebuffer_mem: memory@90001000 {
@@ -329,6 +342,11 @@
 	panel: panel@0 {
 		compatible = "xiaomi,santoni-panel";
 		reg = <0>;
+
+		qcom,bootloader-panels =
+			"qcom,mdss_dsi_ili9881c_ebbgDJN_720p_video", "xiaomi,santoni-ili9881c-ebbgdjn",
+			"qcom,mdss_dsi_ili9881c_ebbg_720p_video", "xiaomi,santoni-ili9881c-ebbg",
+			"qcom,mdss_dsi_hx8394f_boe_720p_video", "xiaomi,santoni-hx8394f-boe";
 
 		reset-gpios = <&tlmm 60 GPIO_ACTIVE_LOW>;
 		backlight = <&pmi8950_wled>;
