@@ -1481,10 +1481,15 @@ static const struct v4l2_subdev_internal_ops s5k2xx_internal_ops = {
 static int s5k2xx_identify_module(struct s5k2xx *s5k2xx)
 {
 	struct i2c_client *client = v4l2_get_subdevdata(&s5k2xx->sd);
-	int ret;
+	int ret, tries = 5;
 	u32 val;
 
-	ret = regmap_read(s5k2xx->rmap, S5K2XX_REG_CHIP_ID, &val);
+	/*
+	 * Seen on santoni: no answer at first when the other camera on the same
+	 * supplies and bus is brought up at the same moment
+	 */
+	while ((ret = regmap_read(s5k2xx->rmap, S5K2XX_REG_CHIP_ID, &val)) && --tries)
+		msleep(20);
 	if (ret)
 		return ret;
 
