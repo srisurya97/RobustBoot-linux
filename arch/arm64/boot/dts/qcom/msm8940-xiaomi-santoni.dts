@@ -276,7 +276,7 @@
 
 		clocks = <&gcc GCC_CAMSS_MCLK2_CLK>;
 		assigned-clocks = <&gcc GCC_CAMSS_MCLK2_CLK>;
-		assigned-clock-rates = <19200000>;
+		assigned-clock-rates = <24000000>;
 
 		pinctrl-0 = <&cam_sensor_front_default>, <&camss_mclk2_default>;
 		pinctrl-names = "default";
@@ -293,7 +293,7 @@
 		port {
 			front_cam_ep: endpoint {
 				data-lanes = <1 2>;
-				link-frequencies = /bits/ 64 <450000000>;
+				link-frequencies = /bits/ 64 <384000000>;
 				remote-endpoint = <&csiphy1_ep>;
 			};
 		};
