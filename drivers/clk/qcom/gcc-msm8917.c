@@ -3384,6 +3384,7 @@ static struct gdsc venus_gdsc = {
 	.pwrsts = PWRSTS_OFF_ON,
 };
 
+/* not left to the hardware: see no_interframe_pc in the venus driver */
 static struct gdsc venus_core0_gdsc = {
 	.gdscr = 0x4c028,
 	.cxcs = (unsigned int []){ 0x4c02c },
@@ -3391,7 +3392,6 @@ static struct gdsc venus_core0_gdsc = {
 	.pd = {
 		.name = "venus_core0",
 	},
-	.flags = HW_CTRL,
 	.pwrsts = PWRSTS_OFF_ON,
 };
 

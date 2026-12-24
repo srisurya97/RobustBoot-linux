@@ -858,12 +858,13 @@ static const struct venus_resources msm8917_res = {
 	.enc_nodename = "video-encoder",
 };
 
+/* what encoding needs, 2316 cycles for a macroblock (Android's table); decoding is content with a third */
 static const struct freq_tbl msm8937_freq_table[] = {
-	{ 0, 360000000 },
-	{ 0, 320000000 },
-	{ 0, 308571428 },
-	{ 0, 240000000 },
-	{ 0, 166150000 },
+	{ 352800, 360000000 },	/* 1080p @ 30 + 720p @ 30 */
+	{ 138000, 320000000 },
+	{ 133000, 308571428 },
+	{ 103000, 240000000 },
+	{  71000, 166150000 },
 };
 
 static const struct venus_resources msm8937_res = {
@@ -881,6 +882,10 @@ static const struct venus_resources msm8937_res = {
 	.vcodec_clks_num = 1,
 	.vcodec_pmdomains = (const char *[]) { "venus", "vcodec0" },
 	.vcodec_pmdomains_num = 2,
+	.opp_pmdomain = (const char *[]) { "cx" },
+	.opp_pmdomain_num = 1,
+	/* switched off and on between pictures, the encoder stalls after some hundred */
+	.no_interframe_pc = true,
 	.max_load = 352800,  /* 1080p@30 + 720p@30 */
 	.hfi_version = HFI_VERSION_3XX,
 	.vmem_id = VIDC_RESOURCE_NONE,
