@@ -8,12 +8,16 @@
 
 #include <linux/clk.h>
 #include <linux/clk-provider.h>
+#include <linux/cpu.h>
+#include <linux/cpufreq.h>
 #include <linux/kernel.h>
 #include <linux/kexec.h>
 #include <linux/module.h>
 #include <linux/slab.h>
 #include <linux/platform_device.h>
+#include <linux/pm_qos.h>
 #include <linux/regmap.h>
+#include <linux/smp.h>
 
 #include "clk-regmap.h"
 #include "clk-regmap-mux-div.h"
@@ -42,6 +46,54 @@ static int a53cc_notifier_cb(struct notifier_block *nb, unsigned long event,
 
 	return notifier_from_errno(ret);
 }
+
+/*
+ * A cluster in power collapse has no clock running: its RCG never takes a new
+ * configuration ("RCG did not update"), and the cluster can come back without a
+ * clock. cpufreq may change it from a CPU of the other cluster, so one of its
+ * own CPUs is kept out of deep idle for as long as a change takes. Downstream
+ * (clock-cpu-8939, clk-cpu-sdm) does the same around every set_rate.
+ */
+struct a53cc_awake {
+	struct dev_pm_qos_request req;
+	bool held;
+};
+static DEFINE_PER_CPU(struct a53cc_awake, a53cc_awake);
+
+static void a53cc_wake(void *unused)
+{
+}
+
+static int a53cc_cpufreq_cb(struct notifier_block *nb, unsigned long event,
+			    void *data)
+{
+	struct cpufreq_freqs *freqs = data;
+	struct cpufreq_policy *policy = freqs->policy;
+	struct a53cc_awake *awake = per_cpu_ptr(&a53cc_awake, policy->cpu);
+	unsigned int cpu;
+
+	if (event == CPUFREQ_PRECHANGE && !awake->held) {
+		cpu = cpumask_any_and(policy->cpus, cpu_online_mask);
+		if (cpu >= nr_cpu_ids)
+			return NOTIFY_OK;
+		if (dev_pm_qos_add_request(get_cpu_device(cpu), &awake->req,
+					   DEV_PM_QOS_RESUME_LATENCY, 0) < 0)
+			return NOTIFY_OK;
+		awake->held = true;
+		/* it may be asleep already: up, and only WFI from here */
+		smp_call_function_single(cpu, a53cc_wake, NULL, 1);
+	} else if (event == CPUFREQ_POSTCHANGE && awake->held) {
+		dev_pm_qos_remove_request(&awake->req);
+		awake->held = false;
+	}
+
+	return NOTIFY_OK;
+}
+
+static atomic_t a53cc_users = ATOMIC_INIT(0);
+static struct notifier_block a53cc_cpufreq_nb = {
+	.notifier_call = a53cc_cpufreq_cb,
+};
 
 static int qcom_apcs_msm8916_clk_probe(struct platform_device *pdev)
 {
@@ -147,6 +199,11 @@ static int qcom_apcs_msm8916_clk_probe(struct platform_device *pdev)
 
 	platform_set_drvdata(pdev, a53cc);
 
+	/* one for both clusters: it is told about every policy */
+	if (IS_ENABLED(CONFIG_CPU_FREQ) && !atomic_fetch_inc(&a53cc_users))
+		cpufreq_register_notifier(&a53cc_cpufreq_nb,
+					  CPUFREQ_TRANSITION_NOTIFIER);
+
 	return 0;
 
 err:
@@ -159,6 +216,9 @@ static void qcom_apcs_msm8916_clk_remove(struct platform_device *pdev)
 	struct clk_regmap_mux_div *a53cc = platform_get_drvdata(pdev);
 
 	clk_notifier_unregister(a53cc->pclk, &a53cc->clk_nb);
+	if (IS_ENABLED(CONFIG_CPU_FREQ) && atomic_dec_and_test(&a53cc_users))
+		cpufreq_unregister_notifier(&a53cc_cpufreq_nb,
+					    CPUFREQ_TRANSITION_NOTIFIER);
 }
 
 /*
