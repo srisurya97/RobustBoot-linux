@@ -255,6 +255,10 @@ static int wcnss_start(struct rproc *rproc)
 	if (ret)
 		goto disable_regulators;
 
+	/* An earlier start or stop left these done */
+	reinit_completion(&wcnss->start_done);
+	reinit_completion(&wcnss->stop_done);
+
 	wcnss_indicate_nv_download(wcnss);
 	wcnss_configure_iris(wcnss);
 
