@@ -16,10 +16,10 @@ mkdir -p /run/persist /lib/firmware/wlan/prima /lib/firmware/qcom/sensors
 mount -t ext4 -o ro,noload /dev/block/by-name/persist /run/persist && {
     cp /run/persist/WCNSS_qcom_wlan_nv.bin /lib/firmware/wlan/prima/; cp /run/persist/sensors/sns.reg /lib/firmware/qcom/sensors/
     umount /run/persist; }
-# drivers: whatever the devices ask for (their uevent says it), again while drivers bring up new devices
-i=0
-while [ $i -lt 12 ]; do   # some come late: Wi-Fi and Bluetooth when their chip has its calibration
-    find /sys/devices -name uevent -type f | xargs sed -n 's/^MODALIAS=//p' 2>/dev/null | sort -u | xargs -n 1 -P 8 modprobe -q 2>/dev/null
-    sleep 2; i=$((i + 1))
-done
-say "$(lsmod | wc -l) modules, up $(cut -d' ' -f1 /proc/uptime) s"
+# drivers: whatever a device asks for (MODALIAS), the moment it appears; and once for those already there
+echo '$MODALIAS=.* 0:0 660 @/sbin/modprobe -q "$MODALIAS"' > /etc/mdev.conf
+mdev -d
+find /sys/devices -name uevent -type f | xargs sed -n 's/^MODALIAS=//p' 2>/dev/null | sort -u | xargs -n 1 -P 8 modprobe -q 2>/dev/null
+# done when nothing was added for three seconds
+n=0; q=0; while [ $q -lt 3 ]; do sleep 1; m=$(lsmod | wc -l); if [ $m = $n ]; then q=$((q + 1)); else q=0; n=$m; t=$(cut -d' ' -f1 /proc/uptime); fi; done
+say "$n modules, the last at $t s"
