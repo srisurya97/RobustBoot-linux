@@ -228,19 +228,25 @@ static void a5xx_submit(struct msm_gpu *gpu, struct msm_gem_submit *submit)
 	OUT_RING(ring, upper_32_bits(rbmemptr(ring, fence)));
 	OUT_RING(ring, submit->seqno);
 
-	/* Yield the floor on command completion */
-	OUT_PKT7(ring, CP_CONTEXT_SWITCH_YIELD, 4);
 	/*
-	 * If dword[2:1] are non zero, they specify an address for the CP to
-	 * write the value of dword[3] to on preemption complete. Write 0 to
-	 * skip the write
+	 * Yield the floor on command completion. With one ring there is nobody
+	 * to yield to, and firmware without preemption support does not skip
+	 * the write to address 0: every submit ended in an iommu fault (a505).
 	 */
-	OUT_RING(ring, 0x00);
-	OUT_RING(ring, 0x00);
-	/* Data value - not used if the address above is 0 */
-	OUT_RING(ring, 0x01);
-	/* Set bit 0 to trigger an interrupt on preempt complete */
-	OUT_RING(ring, 0x01);
+	if (gpu->nr_rings > 1) {
+		OUT_PKT7(ring, CP_CONTEXT_SWITCH_YIELD, 4);
+		/*
+		 * If dword[2:1] are non zero, they specify an address for the
+		 * CP to write the value of dword[3] to on preemption complete.
+		 * Write 0 to skip the write
+		 */
+		OUT_RING(ring, 0x00);
+		OUT_RING(ring, 0x00);
+		/* Data value - not used if the address above is 0 */
+		OUT_RING(ring, 0x01);
+		/* Set bit 0 to trigger an interrupt on preempt complete */
+		OUT_RING(ring, 0x01);
+	}
 
 	/* A WHERE_AM_I packet is not needed after a YIELD */
 	a5xx_flush(gpu, ring, false);
