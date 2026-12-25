@@ -82,6 +82,14 @@ config QCOM_MEMSHARE_QMI_SERVICE
 	  remote processors. On some platforms it is used for GPS by
 	  the location service in the modem subsystem.
 
+config QCOM_OF_HW_PROBER
+	bool "Find out which touch controller a phone has"
+	depends on ARCH_QCOM && OF && OF_DYNAMIC && I2C=y
+	help
+	  Phones of one model come with touch controllers of several makers,
+	  on the same pins. With this, the one that answers is enabled at the
+	  start. Needed for touch on the Xiaomi Redmi Note 5A Prime (ugg).
+
 config QCOM_OCMEM
 	tristate "Qualcomm On Chip Memory (OCMEM) driver"
 	select QCOM_SCM
