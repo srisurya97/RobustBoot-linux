@@ -445,7 +445,10 @@
 
 &pmi8950_haptics {
 	qcom,actuator-type = <HAP_TYPE_ERM>;
-	qcom,brake-pattern = <0x3 0x3 0x0 0x0>;
+	/* as in Android's tree: a plain motor, at a constant voltage */
+	qcom,play-mode = <HAP_PLAY_DIRECT>;
+	qcom,current-limit-milliamp = <800>;
+	qcom,brake-pattern = /bits/ 8 <0x3 0x3 0x0 0x0>;
 	qcom,wave-play-rate-us = <5263>;
 	qcom,wave-shape = <HAP_WAVE_SQUARE>;
 	qcom,vmax-millivolt = <2700>;
