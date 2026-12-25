@@ -1370,16 +1370,14 @@ static int qcom_smd_parse_edge(struct device *dev,
 
 	edge->mbox_client.dev = dev;
 	edge->mbox_client.knows_txdone = true;
-	edge->mbox_chan = mbox_request_channel(&edge->mbox_client, 0);
+	edge->mbox_chan = mbox_request_channel_optional(&edge->mbox_client, 0);
 	if (IS_ERR(edge->mbox_chan)) {
-		if (PTR_ERR(edge->mbox_chan) != -ENOENT) {
-			ret = dev_err_probe(dev, PTR_ERR(edge->mbox_chan),
-					    "failed to acquire IPC mailbox\n");
-			goto put_node;
-		}
+		ret = dev_err_probe(dev, PTR_ERR(edge->mbox_chan),
+				    "failed to acquire IPC mailbox\n");
+		goto put_node;
+	}
 
-		edge->mbox_chan = NULL;
-
+	if (!edge->mbox_chan) {
 		syscon_np = of_parse_phandle(node, "qcom,ipc", 0);
 		if (!syscon_np) {
 			dev_err(dev, "no qcom,ipc node\n");
