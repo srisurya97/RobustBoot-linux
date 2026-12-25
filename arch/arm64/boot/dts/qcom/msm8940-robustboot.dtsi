@@ -27,7 +27,18 @@
 	};
 };
 
+/*
+ * The bootloader's picture stays: what it needs is named here and in the
+ * phone's own tree, so that everything else can go off when nobody uses it.
+ */
 &framebuffer0 {
+	/* the clocks' speeds are the bootloader's: enough voltage for them */
+	required-opps = <&rpmpd_opp_svs>;
+	interconnects = <&snoc_mm MAS_MDP RPM_ALWAYS_TAG
+			 &bimc SLV_EBI RPM_ALWAYS_TAG>;
+	/* the DSI controller and its PHY; the panel's logic */
+	vdda-supply = <&pm8937_l2>;
+	vddio-supply = <&pm8937_l6>;
 	status = "okay";
 };
 

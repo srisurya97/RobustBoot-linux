@@ -21,3 +21,17 @@
 		status = "okay";
 	};
 };
+
+/* the panel's two voltages, switched on by the bootloader */
+&enn_vreg {
+	regulator-boot-on;
+};
+
+&enp_vreg {
+	regulator-boot-on;
+};
+
+&framebuffer0 {
+	avdd-supply = <&enp_vreg>;
+	avee-supply = <&enn_vreg>;
+};
