@@ -100,6 +100,14 @@
 			pmsg-size = <0x200000>;
 		};
 
+		/* what the modem asks for at its start (memshare), sizes as in Android's tree */
+		modem_share_mem: modem-share {
+			size = <0x0 0x500000>;
+			alignment = <0x0 0x100000>;
+			alloc-ranges = <0x0 0x80000000 0x0 0x40000000>;
+			no-map;
+		};
+
 		framebuffer_mem: memory@90001000 {
 			reg = <0x0 0x90001000 0x0 (720 * 1280 * 3)>;
 			no-map;
@@ -394,6 +402,13 @@
 
 &memshare {
 	status = "okay";
+
+	mpss@0 {
+		client@1 {
+			reg = <1>;
+			memory-region = <&modem_share_mem>;
+		};
+	};
 };
 
 &modem {
