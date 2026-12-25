@@ -68,6 +68,8 @@ struct smd_channel_info_word_pair;
 
 static const struct rpmsg_endpoint_ops qcom_smd_endpoint_ops;
 
+#define QCOM_SMD_EDGE_RPM	15
+
 #define SMD_ALLOC_TBL_COUNT	2
 #define SMD_ALLOC_TBL_SIZE	64
 
@@ -1418,8 +1420,13 @@ static int qcom_smd_parse_edge(struct device *dev,
 		goto put_node;
 	}
 
-	ret = devm_request_irq(dev, irq,
-			       qcom_smd_edge_intr, IRQF_TRIGGER_RISING,
+	/*
+	 * The RPM is asked for supplies until the very end of a suspend and from
+	 * the very start of a resume; its answers have to come through then
+	 */
+	ret = devm_request_irq(dev, irq, qcom_smd_edge_intr,
+			       IRQF_TRIGGER_RISING |
+			       (edge->edge_id == QCOM_SMD_EDGE_RPM ? IRQF_NO_SUSPEND : 0),
 			       node->name, edge);
 	if (ret) {
 		dev_err(dev, "failed to request smd irq\n");
