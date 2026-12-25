@@ -179,7 +179,8 @@ remove_pd:
 	dt_idle_pd_remove_topology(np);
 	psci_pd_remove();
 exit:
-	pr_err("failed to create CPU PM domains ret=%d\n", ret);
+	if (ret != -EPROBE_DEFER)
+		pr_err("failed to create CPU PM domains ret=%d\n", ret);
 	return ret;
 }
 
