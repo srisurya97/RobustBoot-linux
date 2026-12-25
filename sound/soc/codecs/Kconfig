@@ -720,6 +720,14 @@ config SND_SOC_AW88081
 	  digital Smart K audio amplifier. Due to its 9uV noise
 	  floor and ultra-low distortion, clean listening is guaranteed.
 
+config SND_SOC_AW87319
+	tristate "Awinic AW87319 speaker amplifier"
+	depends on I2C && GPIOLIB
+	select REGMAP_I2C
+	help
+	  The amplifier of the loudspeaker in some phones, among them Xiaomi's
+	  Redmi 4X (santoni), between the codec's analog output and the speaker.
+
 config SND_SOC_AW87390
 	tristate "Soc Audio for awinic aw87390"
 	depends on I2C

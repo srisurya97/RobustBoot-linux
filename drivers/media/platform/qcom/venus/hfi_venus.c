@@ -960,7 +960,8 @@ static int venus_sys_set_default_properties(struct venus_hfi_device *hdev)
 			dev_warn(dev, "setting idle response ON failed (%d)\n", ret);
 	}
 
-	ret = venus_sys_set_power_control(hdev, venus_fw_low_power_mode);
+	ret = venus_sys_set_power_control(hdev, venus_fw_low_power_mode &&
+					       !hdev->core->res->no_interframe_pc);
 	if (ret)
 		dev_warn(dev, "setting hw power collapse ON failed (%d)\n",
 			 ret);
@@ -1615,8 +1616,9 @@ static int venus_suspend_3xx(struct venus_core *core)
 	ret = readx_poll_timeout(venus_cpu_and_video_core_idle, hdev, val, val,
 				 1500, 100 * 1500);
 	if (ret) {
-		dev_err(dev, "wait for cpu and video core idle fail (%d)\n", ret);
-		return ret;
+		/* still at work: later. Any other error would be taken for a lasting one, and nobody could wake it any more */
+		dev_dbg(dev, "wait for cpu and video core idle fail (%d)\n", ret);
+		return -EBUSY;
 	}
 
 	ret = venus_prepare_power_collapse(hdev, false);

@@ -20,9 +20,13 @@
 #define OV5675_REG_VALUE_24BIT		3
 
 #define OV5675_LINK_FREQ_450MHZ		450000000ULL
+#define OV5675_LINK_FREQ_384MHZ		384000000ULL
 #define OV5675_SCLK			90000000LL
 #define OV5675_XVCLK_19_2		19200000
+#define OV5675_XVCLK_24			24000000
 #define OV5675_DATA_LANES		2
+#define OV5675_HTS_768MBPS		1700
+#define OV5675_REG_HTS			0x380c
 #define OV5675_RGB_DEPTH		10
 
 #define OV5675_REG_CHIP_ID		0x300a
@@ -90,6 +94,7 @@ static const char * const ov5675_supply_names[] = {
 
 enum {
 	OV5675_LINK_FREQ_900MBPS,
+	OV5675_LINK_FREQ_768MBPS,
 };
 
 struct ov5675_reg {
@@ -136,6 +141,20 @@ static const struct ov5675_reg mipi_data_rate_900mbps[] = {
 	{0x0302, 0x8d},
 	{0x0303, 0x00},
 	{0x030d, 0x26},
+};
+
+/*
+ * From 24 MHz, with a slower link: the wiring of a phone (Xiaomi santoni) is
+ * not clean above 800 Mbps a lane. A line then needs more time to be sent, or
+ * no frame ever ends: OV5675_HTS_768MBPS, 27 frames a second.
+ */
+static const struct ov5675_reg mipi_data_rate_768mbps_24mhz[] = {
+	{0x0103, 0x01},
+	{0x0100, 0x00},
+	{0x0300, 0x04},
+	{0x0302, 0x60},
+	{0x0303, 0x00},
+	{0x030d, 0x1e},
 };
 
 static const struct ov5675_reg mode_2592x1944_regs[] = {
@@ -454,6 +473,7 @@ static const char * const ov5675_test_pattern_menu[] = {
 
 static const s64 link_freq_menu_items[] = {
 	OV5675_LINK_FREQ_450MHZ,
+	OV5675_LINK_FREQ_384MHZ,
 };
 
 static const struct ov5675_link_freq_config link_freq_configs[] = {
@@ -461,6 +481,12 @@ static const struct ov5675_link_freq_config link_freq_configs[] = {
 		.reg_list = {
 			.num_of_regs = ARRAY_SIZE(mipi_data_rate_900mbps),
 			.regs = mipi_data_rate_900mbps,
+		}
+	},
+	[OV5675_LINK_FREQ_768MBPS] = {
+		.reg_list = {
+			.num_of_regs = ARRAY_SIZE(mipi_data_rate_768mbps_24mhz),
+			.regs = mipi_data_rate_768mbps_24mhz,
 		}
 	}
 };
@@ -499,6 +525,7 @@ struct ov5675 {
 	struct media_pad pad;
 	struct v4l2_ctrl_handler ctrl_handler;
 	struct clk *xvclk;
+	u32 link_freq_index;	/* by the clock */
 	struct gpio_desc *reset_gpio;
 	struct regulator_bulk_data supplies[OV5675_NUM_SUPPLIES];
 
@@ -526,6 +553,13 @@ static u64 to_pixel_rate(u32 f_index)
 	do_div(pixel_rate, OV5675_RGB_DEPTH);
 
 	return pixel_rate;
+}
+
+/* a line's length, in half pixel clocks */
+static u32 ov5675_hts(const struct ov5675 *ov5675, const struct ov5675_mode *mode)
+{
+	return ov5675->link_freq_index == OV5675_LINK_FREQ_768MBPS ?
+	       OV5675_HTS_768MBPS : mode->hts;
 }
 
 static u64 to_pixels_per_line(u32 hts, u32 f_index)
@@ -790,7 +824,8 @@ static int ov5675_init_controls(struct ov5675 *ov5675)
 	ov5675->link_freq = v4l2_ctrl_new_int_menu(ctrl_hdlr, &ov5675_ctrl_ops,
 					   V4L2_CID_LINK_FREQ,
 					   ARRAY_SIZE(link_freq_menu_items) - 1,
-					   0, link_freq_menu_items);
+					   ov5675->link_freq_index,
+					   link_freq_menu_items);
 	if (ov5675->link_freq)
 		ov5675->link_freq->flags |= V4L2_CTRL_FLAG_READ_ONLY;
 
@@ -804,7 +839,7 @@ static int ov5675_init_controls(struct ov5675 *ov5675)
 			  ov5675->cur_mode->vts_min - ov5675->cur_mode->height,
 			  OV5675_VTS_MAX - ov5675->cur_mode->height, 1,
 			  ov5675->cur_mode->vts_def - ov5675->cur_mode->height);
-	h_blank = to_pixels_per_line(ov5675->cur_mode->hts,
+	h_blank = to_pixels_per_line(ov5675_hts(ov5675, ov5675->cur_mode),
 		  ov5675->cur_mode->link_freq_index) - ov5675->cur_mode->width;
 	ov5675->hblank = v4l2_ctrl_new_std(ctrl_hdlr, &ov5675_ctrl_ops,
 					   V4L2_CID_HBLANK, h_blank, h_blank, 1,
@@ -899,7 +934,7 @@ static int ov5675_start_streaming(struct ov5675 *ov5675)
 	if (ret)
 		return ret;
 
-	link_freq_index = ov5675->cur_mode->link_freq_index;
+	link_freq_index = ov5675->link_freq_index;
 	reg_list = &link_freq_configs[link_freq_index].reg_list;
 	ret = ov5675_write_reg_list(ov5675, reg_list);
 	if (ret) {
@@ -913,6 +948,11 @@ static int ov5675_start_streaming(struct ov5675 *ov5675)
 		dev_err(ov5675->dev, "failed to set mode");
 		return ret;
 	}
+
+	ret = ov5675_write_reg(ov5675, OV5675_REG_HTS, OV5675_REG_VALUE_16BIT,
+			       ov5675_hts(ov5675, ov5675->cur_mode) / 2);
+	if (ret)
+		return ret;
 
 	ret = __v4l2_ctrl_handler_setup(ov5675->sd.ctrl_handler);
 	if (ret)
@@ -1034,7 +1074,7 @@ static int ov5675_set_format(struct v4l2_subdev *sd,
 		*v4l2_subdev_state_get_format(sd_state, fmt->pad) = fmt->format;
 	} else {
 		ov5675->cur_mode = mode;
-		__v4l2_ctrl_s_ctrl(ov5675->link_freq, mode->link_freq_index);
+		__v4l2_ctrl_s_ctrl(ov5675->link_freq, ov5675->link_freq_index);
 		__v4l2_ctrl_s_ctrl_int64(ov5675->pixel_rate,
 					 to_pixel_rate(mode->link_freq_index));
 
@@ -1045,7 +1085,7 @@ static int ov5675_set_format(struct v4l2_subdev *sd,
 					 OV5675_VTS_MAX - mode->height, 1,
 					 vblank_def);
 		__v4l2_ctrl_s_ctrl(ov5675->vblank, vblank_def);
-		h_blank = to_pixels_per_line(mode->hts, mode->link_freq_index) -
+		h_blank = to_pixels_per_line(ov5675_hts(ov5675, mode), mode->link_freq_index) -
 			  mode->width;
 		__v4l2_ctrl_modify_range(ov5675->hblank, h_blank, h_blank, 1,
 					 h_blank);
@@ -1197,7 +1237,7 @@ static int ov5675_get_hwcfg(struct ov5675 *ov5675)
 	}
 
 	xvclk_rate = clk_get_rate(ov5675->xvclk);
-	if (xvclk_rate != OV5675_XVCLK_19_2) {
+	if (xvclk_rate != OV5675_XVCLK_19_2 && xvclk_rate != OV5675_XVCLK_24) {
 		dev_err(dev, "external clock rate %u is unsupported",
 			xvclk_rate);
 		ret = -EINVAL;
@@ -1233,7 +1273,9 @@ static int ov5675_get_hwcfg(struct ov5675 *ov5675)
 		goto check_hwcfg_error;
 	}
 
-	for (i = 0; i < ARRAY_SIZE(link_freq_menu_items); i++) {
+	ov5675->link_freq_index = xvclk_rate == OV5675_XVCLK_24 ?
+				  OV5675_LINK_FREQ_768MBPS : OV5675_LINK_FREQ_900MBPS;
+	for (i = ov5675->link_freq_index; i <= ov5675->link_freq_index; i++) {
 		for (j = 0; j < bus_cfg.nr_of_link_frequencies; j++) {
 			if (link_freq_menu_items[i] ==
 				bus_cfg.link_frequencies[j])

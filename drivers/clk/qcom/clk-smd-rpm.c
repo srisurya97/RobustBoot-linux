@@ -165,6 +165,7 @@ struct clk_smd_rpm {
 	const int rpm_clk_id;
 	const bool active_only;
 	bool enabled;
+	bool handed_over;	/* on since the start, asked for by nobody yet */
 	bool branch;
 	struct clk_smd_rpm *peer;
 	struct clk_hw hw;
@@ -296,10 +297,24 @@ static int clk_smd_rpm_prepare(struct clk_hw *hw)
 out:
 	if (!ret)
 		r->enabled = true;
+	if (!ret && r->rate)
+		r->handed_over = false;
 
 	mutex_unlock(&rpm_smd_clk_lock);
 
 	return ret;
+}
+
+/*
+ * For clk_disable_unused(): clocks nobody took after the start were voted for
+ * at their highest rate, also for the time the processor sleeps, for good.
+ * Until then they are "on".
+ */
+static int clk_smd_rpm_is_prepared(struct clk_hw *hw)
+{
+	struct clk_smd_rpm *r = to_clk_smd_rpm(hw);
+
+	return r->enabled || r->handed_over;
 }
 
 static void clk_smd_rpm_unprepare(struct clk_hw *hw)
@@ -312,7 +327,7 @@ static void clk_smd_rpm_unprepare(struct clk_hw *hw)
 
 	guard(mutex)(&rpm_smd_clk_lock);
 
-	if (!r->rate)
+	if (!r->rate && !r->handed_over)
 		return;
 
 	/* Take peer clock's rate into account only if it's enabled. */
@@ -331,6 +346,7 @@ static void clk_smd_rpm_unprepare(struct clk_hw *hw)
 		return;
 
 	r->enabled = false;
+	r->handed_over = false;
 }
 
 static int clk_smd_rpm_set_rate(struct clk_hw *hw, unsigned long rate,
@@ -415,6 +431,7 @@ static int clk_smd_rpm_enable_scaling(void)
 static const struct clk_ops clk_smd_rpm_ops = {
 	.prepare	= clk_smd_rpm_prepare,
 	.unprepare	= clk_smd_rpm_unprepare,
+	.is_prepared	= clk_smd_rpm_is_prepared,
 	.set_rate	= clk_smd_rpm_set_rate,
 	.determine_rate = clk_determine_rate_noop,
 	.recalc_rate	= clk_smd_rpm_recalc_rate,
@@ -423,6 +440,7 @@ static const struct clk_ops clk_smd_rpm_ops = {
 static const struct clk_ops clk_smd_rpm_branch_ops = {
 	.prepare	= clk_smd_rpm_prepare,
 	.unprepare	= clk_smd_rpm_unprepare,
+	.is_prepared	= clk_smd_rpm_is_prepared,
 	.recalc_rate	= clk_smd_rpm_recalc_rate,
 };
 
@@ -1365,6 +1383,7 @@ static int rpm_smd_clk_probe(struct platform_device *pdev)
 		ret = clk_smd_rpm_handoff(rpm_smd_clks[i]);
 		if (ret)
 			goto err;
+		rpm_smd_clks[i]->handed_over = true;
 	}
 
 	for (i = 0; i < desc->num_icc_clks; i++) {

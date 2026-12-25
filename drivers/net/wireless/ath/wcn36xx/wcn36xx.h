@@ -209,6 +209,7 @@ struct wcn36xx_chan_survey {
 struct wcn36xx {
 	struct ieee80211_hw	*hw;
 	struct device		*dev;
+	struct icc_path		*path;
 	struct list_head	vif_list;
 
 	const char		*nv_file;

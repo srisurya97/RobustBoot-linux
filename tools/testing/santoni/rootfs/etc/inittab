@@ -1,0 +1,4 @@
+::sysinit:/sbin/start
+::respawn:/sbin/way-back
+::respawn:/sbin/adb-gadget
+::once:/sbin/drivers

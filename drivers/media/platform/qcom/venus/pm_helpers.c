@@ -318,11 +318,29 @@ static int vcodec_domains_get_v1(struct venus_core *core)
 		.pd_flags = PD_FLAG_NO_DEV_LINK,
 	};
 
+	const struct dev_pm_domain_attach_data opp_pd_data = {
+		.pd_names = res->opp_pmdomain,
+		.num_pd_names = res->opp_pmdomain_num,
+		.pd_flags = PD_FLAG_DEV_LINK_ON | PD_FLAG_REQUIRED_OPP,
+	};
+	int ret;
+
 	if (!res->vcodec_pmdomains)
 		return 0;
 
-	return devm_pm_domain_attach_list(dev, &vcodec_data,
-					  &core->pmdomains);
+	ret = devm_pm_domain_attach_list(dev, &vcodec_data,
+					 &core->pmdomains);
+	if (ret < 0 || !res->opp_pmdomain)
+		return ret;
+
+	/* the supply that has to follow the clock; older device trees do not name it */
+	ret = devm_pm_domain_attach_list(dev, &opp_pd_data, &core->opp_pmdomain);
+	if (ret == -ENODEV)
+		return 0;
+	if (ret < 0)
+		return ret;
+
+	return devm_pm_opp_of_add_table(dev);
 }
 
 static int core_get_v1(struct venus_core *core)
@@ -331,15 +349,16 @@ static int core_get_v1(struct venus_core *core)
 	struct device *dev = core->dev;
 	int ret;
 
+	/* before the table of speeds is read */
+	ret = devm_pm_opp_set_clkname(core->dev, "core");
+	if (ret)
+		return ret;
+
 	ret = vcodec_domains_get_v1(core);
 	if (ret < 0)
 		return ret;
 
 	ret = core_clks_get(core);
-	if (ret)
-		return ret;
-
-	ret = devm_pm_opp_set_clkname(core->dev, "core");
 	if (ret)
 		return ret;
 

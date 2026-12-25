@@ -32,6 +32,7 @@ struct qcom_smd_rpm {
 	struct completion ack;
 	struct mutex lock;
 	int ack_status;
+	u32 msg_id;	/* of the request that waits for its answer */
 };
 
 /**
@@ -126,20 +127,25 @@ int qcom_rpm_smd_write(struct qcom_smd_rpm *rpm,
 	pkt->hdr.service_type = cpu_to_le32(RPM_SERVICE_TYPE_REQUEST);
 	pkt->hdr.length = cpu_to_le32(sizeof(struct qcom_rpm_request) + count);
 
-	pkt->req.msg_id = cpu_to_le32(msg_id++);
+	WRITE_ONCE(rpm->msg_id, msg_id++);
+	pkt->req.msg_id = cpu_to_le32(rpm->msg_id);
 	pkt->req.flags = cpu_to_le32(state);
 	pkt->req.type = cpu_to_le32(type);
 	pkt->req.id = cpu_to_le32(id);
 	pkt->req.data_len = cpu_to_le32(count);
 	memcpy(pkt->payload, buf, count);
 
+	reinit_completion(&rpm->ack);
 	ret = rpmsg_send(rpm->rpm_channel, pkt, size);
 	if (ret)
 		goto out;
 
 	left = wait_for_completion_timeout(&rpm->ack, RPM_REQUEST_TIMEOUT);
-	if (!left)
+	if (!left) {
+		dev_err_ratelimited(rpm->dev, "no answer: set %d type %#x id %u value %*ph\n",
+				    state, type, id, (int)min_t(size_t, count, 32), buf);
 		ret = -ETIMEDOUT;
+	}
 	else
 		ret = rpm->ack_status;
 
@@ -177,6 +183,13 @@ static int qcom_smd_rpm_callback(struct rpmsg_device *rpdev,
 		msg_length = le32_to_cpu(msg->length);
 		switch (le32_to_cpu(msg->msg_type)) {
 		case RPM_MSG_TYPE_MSG_ID:
+			/*
+			 * The late answer to a request that was given up: taken
+			 * for the current one's, every later request would get
+			 * the answer of the one before.
+			 */
+			if (le32_to_cpu(msg->msg_id) != READ_ONCE(rpm->msg_id))
+				return 0;
 			break;
 		case RPM_MSG_TYPE_ERR:
 			len = min_t(u32, ALIGN(msg_length, 4), sizeof(msgbuf));
@@ -187,6 +200,7 @@ static int qcom_smd_rpm_callback(struct rpmsg_device *rpdev,
 				status = -ENXIO;
 			else
 				status = -EINVAL;
+			dev_err_ratelimited(rpm->dev, "the RPM refuses: \"%s\"\n", msgbuf);
 			break;
 		}
 

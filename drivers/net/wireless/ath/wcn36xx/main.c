@@ -16,6 +16,7 @@
 
 #define pr_fmt(fmt) KBUILD_MODNAME ": " fmt
 
+#include <linux/interconnect.h>
 #include <linux/module.h>
 #include <linux/firmware.h>
 #include <linux/platform_device.h>
@@ -204,12 +205,20 @@ static void wcn36xx_feat_caps_info(struct wcn36xx *wcn)
 	}
 }
 
+/* 200 MHz of a bus four bytes wide, as Android asks for */
+#define WCN36XX_BUS_KBPS	800000
+
 static int wcn36xx_start(struct ieee80211_hw *hw)
 {
 	struct wcn36xx *wcn = hw->priv;
 	int ret;
 
 	wcn36xx_dbg(WCN36XX_DBG_MAC, "mac start\n");
+
+	/* the way between the processor, its memory and the chip's registers */
+	ret = icc_set_bw(wcn->path, 0, WCN36XX_BUS_KBPS);
+	if (ret)
+		return ret;
 
 	/* SMD initialization */
 	ret = wcn36xx_smd_open(wcn);
@@ -275,6 +284,7 @@ out_free_dxe_pool:
 out_smd_close:
 	wcn36xx_smd_close(wcn);
 out_err:
+	icc_set_bw(wcn->path, 0, 0);
 	return ret;
 }
 
@@ -302,6 +312,7 @@ static void wcn36xx_stop(struct ieee80211_hw *hw, bool suspend)
 
 	wcn36xx_dxe_free_mem_pools(wcn);
 	wcn36xx_dxe_free_ctl_blks(wcn);
+	icc_set_bw(wcn->path, 0, 0);
 }
 
 static void wcn36xx_change_ps(struct wcn36xx *wcn, bool enable)
@@ -1476,6 +1487,11 @@ static int wcn36xx_platform_get_resources(struct wcn36xx *wcn,
 	struct device_node *iris_node;
 	int index;
 	int ret;
+
+	/* Optional: without it the driver asks for no bandwidth */
+	wcn->path = devm_of_icc_get(&pdev->dev, NULL);
+	if (IS_ERR(wcn->path))
+		return PTR_ERR(wcn->path);
 
 	/* Set TX IRQ */
 	ret = platform_get_irq_byname(pdev, "tx");

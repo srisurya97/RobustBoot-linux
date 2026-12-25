@@ -9,6 +9,7 @@
 #include <linux/clk.h>
 #include <linux/of.h>
 #include <linux/platform_device.h>
+#include <linux/pm_runtime.h>
 #include <linux/regmap.h>
 #include <linux/mfd/syscon.h>
 #include <sound/soc.h>
@@ -226,6 +227,7 @@ struct wcd_iir_filter_ctl {
 
 struct msm8916_wcd_digital_priv {
 	struct clk *ahbclk, *mclk;
+	struct regmap *regmap;
 };
 
 static const unsigned long rx_gain_reg[] = {
@@ -1150,7 +1152,6 @@ static const struct snd_soc_component_driver msm8916_wcd_digital = {
 	.num_dapm_widgets	= ARRAY_SIZE(msm8916_wcd_digital_dapm_widgets),
 	.dapm_routes		= msm8916_wcd_digital_audio_map,
 	.num_dapm_routes	= ARRAY_SIZE(msm8916_wcd_digital_audio_map),
-	.idle_bias_on		= 1,
 	.use_pmdown_time	= 1,
 	.endianness		= 1,
 };
@@ -1161,6 +1162,51 @@ static const struct regmap_config msm8916_codec_regmap_config = {
 	.val_bits = 32,
 	.max_register = LPASS_CDC_TX2_DMIC_CTL,
 	.cache_type = REGCACHE_FLAT,
+	/* read at the start: the cache answers while the clocks are off */
+	.num_reg_defaults_raw = LPASS_CDC_TX2_DMIC_CTL / 4 + 1,
+};
+
+/*
+ * The clocks come from the audio DSP, which cannot sleep while they run: off
+ * when no sound is played or recorded. DAPM's own delay (5 s) comes before.
+ */
+#define MSM8916_WCD_DIGITAL_AUTOSUSPEND_MS	6000
+
+static int msm8916_wcd_digital_runtime_suspend(struct device *dev)
+{
+	struct msm8916_wcd_digital_priv *priv = dev_get_drvdata(dev);
+
+	regcache_cache_only(priv->regmap, true);
+	regcache_mark_dirty(priv->regmap);
+	clk_disable_unprepare(priv->mclk);
+	clk_disable_unprepare(priv->ahbclk);
+
+	return 0;
+}
+
+static int msm8916_wcd_digital_runtime_resume(struct device *dev)
+{
+	struct msm8916_wcd_digital_priv *priv = dev_get_drvdata(dev);
+	int ret;
+
+	ret = clk_prepare_enable(priv->ahbclk);
+	if (ret)
+		return ret;
+
+	ret = clk_prepare_enable(priv->mclk);
+	if (ret) {
+		clk_disable_unprepare(priv->ahbclk);
+		return ret;
+	}
+
+	regcache_cache_only(priv->regmap, false);
+	return regcache_sync(priv->regmap);
+}
+
+static const struct dev_pm_ops msm8916_wcd_digital_pm_ops = {
+	RUNTIME_PM_OPS(msm8916_wcd_digital_runtime_suspend,
+		       msm8916_wcd_digital_runtime_resume, NULL)
+	SYSTEM_SLEEP_PM_OPS(pm_runtime_force_suspend, pm_runtime_force_resume)
 };
 
 static int msm8916_wcd_digital_probe(struct platform_device *pdev)
@@ -1168,7 +1214,6 @@ static int msm8916_wcd_digital_probe(struct platform_device *pdev)
 	struct msm8916_wcd_digital_priv *priv;
 	struct device *dev = &pdev->dev;
 	void __iomem *base;
-	struct regmap *digital_map;
 	int ret;
 
 	priv = devm_kzalloc_obj(dev, *priv);
@@ -1178,12 +1223,6 @@ static int msm8916_wcd_digital_probe(struct platform_device *pdev)
 	base = devm_platform_ioremap_resource(pdev, 0);
 	if (IS_ERR(base))
 		return PTR_ERR(base);
-
-	digital_map =
-	    devm_regmap_init_mmio(&pdev->dev, base,
-				  &msm8916_codec_regmap_config);
-	if (IS_ERR(digital_map))
-		return PTR_ERR(digital_map);
 
 	ret = msm8916_wcd_digital_get_clks(pdev, priv);
 	if (ret < 0)
@@ -1201,16 +1240,34 @@ static int msm8916_wcd_digital_probe(struct platform_device *pdev)
 		goto err_clk;
 	}
 
+	priv->regmap = devm_regmap_init_mmio(dev, base, &msm8916_codec_regmap_config);
+	if (IS_ERR(priv->regmap)) {
+		ret = PTR_ERR(priv->regmap);
+		goto err_mclk;
+	}
+
 	dev_set_drvdata(dev, priv);
+
+	pm_runtime_set_active(dev);
+	pm_runtime_set_autosuspend_delay(dev, MSM8916_WCD_DIGITAL_AUTOSUSPEND_MS);
+	pm_runtime_use_autosuspend(dev);
+	pm_runtime_enable(dev);
 
 	ret = devm_snd_soc_register_component(dev, &msm8916_wcd_digital,
 				      msm8916_wcd_digital_dai,
 				      ARRAY_SIZE(msm8916_wcd_digital_dai));
 	if (ret)
-		goto err_mclk;
+		goto err_pm;
+
+	pm_runtime_mark_last_busy(dev);
+	pm_request_autosuspend(dev);
 
 	return 0;
 
+err_pm:
+	pm_runtime_dont_use_autosuspend(dev);
+	pm_runtime_disable(dev);
+	pm_runtime_set_suspended(dev);
 err_mclk:
 	clk_disable_unprepare(priv->mclk);
 err_clk:
@@ -1220,10 +1277,13 @@ err_clk:
 
 static void msm8916_wcd_digital_remove(struct platform_device *pdev)
 {
-	struct msm8916_wcd_digital_priv *priv = dev_get_drvdata(&pdev->dev);
+	struct device *dev = &pdev->dev;
 
-	clk_disable_unprepare(priv->mclk);
-	clk_disable_unprepare(priv->ahbclk);
+	pm_runtime_dont_use_autosuspend(dev);
+	pm_runtime_disable(dev);
+	if (!pm_runtime_status_suspended(dev))
+		msm8916_wcd_digital_runtime_suspend(dev);
+	pm_runtime_set_suspended(dev);
 }
 
 static const struct of_device_id msm8916_wcd_digital_match_table[] = {
@@ -1237,6 +1297,7 @@ static struct platform_driver msm8916_wcd_digital_driver = {
 	.driver = {
 		   .name = "msm8916-wcd-digital-codec",
 		   .of_match_table = msm8916_wcd_digital_match_table,
+		   .pm = pm_ptr(&msm8916_wcd_digital_pm_ops),
 	},
 	.probe = msm8916_wcd_digital_probe,
 	.remove = msm8916_wcd_digital_remove,

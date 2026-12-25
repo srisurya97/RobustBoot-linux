@@ -282,6 +282,16 @@ config IQS621_ALS
 	  To compile this driver as a module, choose M here: the module
 	  will be called iqs621-als.
 
+config IIO_QCOM_SMGR_LIGHT
+	tristate "Qualcomm SSC Sensor Manager Ambient Light Sensor"
+	depends on IIO_QCOM_SMGR
+	select IIO_BUFFER
+	select IIO_KFIFO_BUF
+	help
+	  Say yes here to get support for ambient light sensors that are part
+	  of a proximity sensor connected to a Qualcomm Snapdragon Sensor Core
+	  and accessed through its Sensor Manager service.
+
 config SENSORS_ISL29018
 	tristate "Intersil 29018 light and proximity sensor"
 	depends on I2C
