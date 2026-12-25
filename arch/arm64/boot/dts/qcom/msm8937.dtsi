@@ -2438,6 +2438,9 @@
 					wcnss_wifi: wifi {
 						compatible = "qcom,wcnss-wlan";
 
+						interconnects = <&bimc MAS_APPS_PROC RPM_ACTIVE_TAG
+								 &snoc SLV_WCSS RPM_ACTIVE_TAG>;
+
 						interrupts = <GIC_SPI 145 IRQ_TYPE_LEVEL_HIGH>,
 							     <GIC_SPI 146 IRQ_TYPE_LEVEL_HIGH>;
 						interrupt-names = "tx",
