@@ -7,6 +7,8 @@
  * Copyright (C) 2020 Linaro Ltd.
  */
 
+#include <media/v4l2-event.h>
+
 #include "camss.h"
 #include "camss-vfe.h"
 #include "camss-vfe-gen1.h"
@@ -522,6 +524,7 @@ static void vfe_isr_halt_ack(struct vfe_device *vfe)
  */
 static void vfe_isr_sof(struct vfe_device *vfe, enum vfe_line_id line_id)
 {
+	struct v4l2_event event = { .type = V4L2_EVENT_FRAME_SYNC };
 	struct vfe_output *output;
 	unsigned long flags;
 
@@ -531,7 +534,11 @@ static void vfe_isr_sof(struct vfe_device *vfe, enum vfe_line_id line_id)
 		output->gen1.wait_sof = 0;
 		complete(&output->sof);
 	}
+	/* The number the buffer of the frame that starts here will carry */
+	event.u.frame_sync.frame_sequence = output->sequence;
 	spin_unlock_irqrestore(&vfe->output_lock, flags);
+
+	v4l2_event_queue(vfe->line[line_id].subdev.devnode, &event);
 }
 
 /*
