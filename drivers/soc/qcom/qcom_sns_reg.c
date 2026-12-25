@@ -425,12 +425,9 @@ static int qcom_sns_reg_load_firmware(struct auxiliary_device *auxdev)
 		if (!fwname[i])
 			continue;
 
-		ret = request_firmware(&__qcom_sns_reg_data->fw, fwname[i], &auxdev->dev);
-		if (ret == 0) {
-			if (i > 0)
-				dev_info(&auxdev->dev, "firmware loaded, error above can be ignored.\n");
+		ret = firmware_request_nowarn(&__qcom_sns_reg_data->fw, fwname[i], &auxdev->dev);
+		if (ret == 0)
 			goto fw_free_ret;
-		}
 	}
 
 	dev_err(&auxdev->dev, "Failed to load fw from: qcom/sensors/sns.reg*\n");

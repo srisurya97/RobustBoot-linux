@@ -10,9 +10,12 @@
 #include <linux/clk-provider.h>
 #include <linux/cpu.h>
 #include <linux/cpufreq.h>
+#include <linux/io.h>
+#include <linux/iopoll.h>
 #include <linux/kernel.h>
 #include <linux/kexec.h>
 #include <linux/module.h>
+#include <linux/of_address.h>
 #include <linux/slab.h>
 #include <linux/platform_device.h>
 #include <linux/pm_qos.h>
@@ -248,6 +251,45 @@ static struct platform_driver qcom_apcs_msm8916_clk_driver = {
 	},
 };
 module_platform_driver(qcom_apcs_msm8916_clk_driver);
+
+#ifndef MODULE
+/*
+ * The same for a cluster at the crystal as in probe, as soon as its CPUs are up:
+ * probe comes a second later at best, and whatever the scheduler puts on that
+ * cluster until then runs at 19.2 MHz. Santoni took 3 to 20 seconds to init,
+ * by chance.
+ */
+static int __init a53cc_early_safe_rate(void)
+{
+	struct device_node *np;
+	void __iomem *base;
+	u32 cfg;
+
+	for_each_compatible_node(np, NULL, "qcom,msm8939-apcs-kpss-global") {
+		if (!of_property_present(np, "#clock-cells"))
+			continue;
+		base = of_iomap(np, 0);
+		if (!base)
+			continue;
+
+		cfg = readl(base + 0x54);
+		if (!(cfg & GENMASK(10, 8))) {
+			cfg &= ~(GENMASK(10, 8) | GENMASK(4, 0));
+			writel(cfg | (4 << 8) | 3, base + 0x54);
+			writel(readl(base + 0x50) | BIT(0), base + 0x50);
+			if (readl_poll_timeout_atomic(base + 0x50, cfg,
+						      !(cfg & BIT(0)), 1, 500))
+				pr_warn("%pOF: still at the crystal\n", np);
+			else
+				pr_info("%pOF: off the crystal\n", np);
+		}
+		iounmap(base);
+	}
+
+	return 0;
+}
+core_initcall(a53cc_early_safe_rate);
+#endif
 
 MODULE_AUTHOR("Georgi Djakov <georgi.djakov@linaro.org>");
 MODULE_LICENSE("GPL v2");

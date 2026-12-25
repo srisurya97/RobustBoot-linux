@@ -8,7 +8,7 @@ import gzip, hashlib, os, struct, sys
 
 HDR, PS = "<8s10I16s512s32s1024s", 2048
 KERNEL, RAMDISK, TAGS = 0x80008000, 0x81000000, 0x80000100
-CMD = ("console=tty0 fbcon=font:TER16x32 loglevel=7 androidboot.hardware=qcom androidboot.bootdevice=7824900.sdhci "
+CMD = ("console=tty0 fbcon=font:SUN12x22 loglevel=7 androidboot.hardware=qcom androidboot.bootdevice=7824900.sdhci "
        "printk.devkmsg=on audit=0 watchdog.open_timeout=60")
 PROGRAMS = "busybox adbd kexec wpa_supplicant wpa_cli rb-reboot".split()
 
