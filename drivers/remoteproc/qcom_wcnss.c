@@ -83,6 +83,7 @@ struct qcom_wcnss {
 
 	struct mutex iris_lock;
 	struct qcom_iris *iris;
+	bool iris_on;
 
 	struct device *pds[WCNSS_MAX_PDS];
 	size_t num_pds;
@@ -274,7 +275,13 @@ static int wcnss_start(struct rproc *rproc)
 		goto disable_iris;
 	}
 
+	/*
+	 * The radio's supplies and clock stay on for as long as the WCNSS runs,
+	 * as in Android's kernel: its firmware does not ask for them itself.
+	 */
+	wcnss->iris_on = true;
 	ret = 0;
+	goto disable_regulators;
 
 disable_iris:
 	qcom_iris_disable(wcnss->iris);
@@ -314,6 +321,11 @@ static int wcnss_stop(struct rproc *rproc)
 	ret = qcom_pas_shutdown(WCNSS_PAS_ID);
 	if (ret)
 		dev_err(wcnss->dev, "failed to shutdown: %d\n", ret);
+
+	if (wcnss->iris_on) {
+		qcom_iris_disable(wcnss->iris);
+		wcnss->iris_on = false;
+	}
 
 	return ret;
 }
