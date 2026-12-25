@@ -1261,6 +1261,31 @@ retry_read_config:
 	return 0;
 }
 
+/*
+ * Without a file: the configuration the firmware node carries, for controllers
+ * that start without one and then report nothing. A controller that does not
+ * take it goes on with its own.
+ */
+static void goodix_send_property_cfg(struct goodix_ts_data *ts)
+{
+	struct device *dev = &ts->client->dev;
+	u8 *cfg __free(kfree) = NULL;
+	int len, error;
+
+	len = device_property_count_u8(dev, "goodix,config");
+	if (len <= 0)
+		return;
+
+	cfg = kmalloc(len, GFP_KERNEL);
+	if (!cfg)
+		return;
+
+	error = device_property_read_u8_array(dev, "goodix,config", cfg, len);
+	if (!error)
+		error = goodix_send_cfg(ts, cfg, len);
+	dev_info(dev, "ID %s, %d bytes of configuration sent: %d\n", ts->id, len, error);
+}
+
 /**
  * goodix_config_cb - Callback to finish device init
  *
@@ -1289,6 +1314,8 @@ static void goodix_config_cb(const struct firmware *cfg, void *ctx)
 		error = goodix_send_cfg(ts, cfg->data, cfg->size);
 		if (error)
 			goto err_release_cfg;
+	} else {
+		goodix_send_property_cfg(ts);
 	}
 
 	goodix_configure_dev(ts);
