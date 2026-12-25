@@ -49,7 +49,6 @@
 &camss { status = "disabled"; };
 &cci { status = "disabled"; };
 &gps_mem { status = "disabled"; };
-&gpu { status = "disabled"; };
 &ipa { status = "disabled"; };
 &lpass_codec { status = "disabled"; };
 &mba_mem { status = "disabled"; };
