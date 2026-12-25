@@ -1,0 +1,11 @@
+#!/rb/bin/busybox sh
+# The small system's start: the mounts. Everything said here goes into the kernel's log, and so on the screen.
+export PATH=/sbin:/system/bin:/rb/bin
+mount -t proc proc /proc; mount -t sysfs sysfs /sys; mount -t devtmpfs devtmpfs /dev 2>/dev/null
+mkdir -p /dev/pts /run /tmp /config /firmware /lib/firmware /dev/usb-ffs/adb
+mount -t devpts devpts /dev/pts; mount -t tmpfs tmpfs /run; mount -t tmpfs tmpfs /tmp
+mount -t configfs configfs /config; mount -t debugfs debugfs /sys/kernel/debug; mount -t pstore pstore /sys/fs/pstore 2>/dev/null
+exec > /dev/kmsg 2>&1
+say() { echo "santoni: $*"; }
+say "init on $(uname -r)"
+ip link set lo up

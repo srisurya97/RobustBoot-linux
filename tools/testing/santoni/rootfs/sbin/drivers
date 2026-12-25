@@ -1,0 +1,25 @@
+#!/rb/bin/busybox sh
+# The phone's own firmware and the drivers, once at the start
+export PATH=/sbin:/system/bin:/rb/bin
+exec > /dev/kmsg 2>&1
+say() { echo "santoni: $*"; }
+# the disk's partitions by name, then the phone's own firmware, read-only
+i=0; while [ ! -e /dev/mmcblk0p1 ] && [ $i -lt 100 ]; do sleep 0.1; i=$((i + 1)); done
+mkdir -p /dev/block/by-name
+for u in /sys/class/block/mmcblk*/uevent; do n=$(sed -n 's/^PARTNAME=//p' $u); d=$(sed -n 's/^DEVNAME=//p' $u); [ -n "$n" ] && ln -sf /dev/$d /dev/block/by-name/$n; done
+if mount -t vfat -o ro /dev/block/by-name/modem /firmware; then
+    for f in /firmware/image/*; do ln -sf $f /lib/firmware/$(basename $f | tr 'A-Z' 'a-z'); done
+    say "firmware: $(ls /lib/firmware | wc -l) files of the phone's modem partition"
+else say "no firmware: the modem partition does not mount"; fi
+# the calibration of the Wi-Fi chip and the sensors' settings, from the factory: read, never written
+mkdir -p /run/persist /lib/firmware/wlan/prima /lib/firmware/qcom/sensors
+mount -t ext4 -o ro,noload /dev/block/by-name/persist /run/persist && {
+    cp /run/persist/WCNSS_qcom_wlan_nv.bin /lib/firmware/wlan/prima/; cp /run/persist/sensors/sns.reg /lib/firmware/qcom/sensors/
+    umount /run/persist; }
+# drivers: whatever the devices ask for (their uevent says it), again while drivers bring up new devices
+i=0
+while [ $i -lt 12 ]; do   # some come late: Wi-Fi and Bluetooth when their chip has its calibration
+    find /sys/devices -name uevent -type f | xargs sed -n 's/^MODALIAS=//p' 2>/dev/null | sort -u | xargs -n 1 -P 8 modprobe -q 2>/dev/null
+    sleep 2; i=$((i + 1))
+done
+say "$(lsmod | wc -l) modules, up $(cut -d' ' -f1 /proc/uptime) s"

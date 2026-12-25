@@ -1,0 +1,21 @@
+#!/rb/bin/busybox sh
+# adb over USB (configfs, FunctionFS); init starts it again whenever adbd ends
+export PATH=/sbin:/system/bin:/rb/bin
+G=/config/usb_gadget/g1
+if [ ! -d $G ]; then
+    mkdir -p $G/strings/0x409 $G/configs/b.1/strings/0x409 $G/functions/ffs.adb || { sleep 5; exit; }
+    echo 0x2717 > $G/idVendor; echo 0xff88 > $G/idProduct
+    s=$(tr ' ' '\n' < /proc/cmdline | sed -n 's/^androidboot.serialno=//p'); echo ${s:-santoni} > $G/strings/0x409/serialnumber
+    echo Xiaomi > $G/strings/0x409/manufacturer; echo "santoni, Linux 7.4" > $G/strings/0x409/product
+    echo adb > $G/configs/b.1/strings/0x409/configuration; echo 500 > $G/configs/b.1/MaxPower
+    ln -s $G/functions/ffs.adb $G/configs/b.1/f1
+fi
+grep -q " /dev/usb-ffs/adb " /proc/mounts || mount -t functionfs adb /dev/usb-ffs/adb
+export ADBD_PRODUCT_NAME=santoni ADBD_PRODUCT_MODEL=santoni-linux ADBD_PRODUCT_DEVICE=santoni ADBD_TCP_PORT=0
+/rb/bin/adbd >> /run/adbd.log 2>&1 & pid=$!
+while kill -0 $pid 2>/dev/null; do
+    c=""; read -r c < $G/UDC 2>/dev/null
+    if [ -z "$c" ] && [ -e /dev/usb-ffs/adb/ep1 ]; then u=$(ls /sys/class/udc | head -1); [ -n "$u" ] && echo $u > $G/UDC 2>/dev/null && echo "santoni: adb on USB ($u)" > /dev/kmsg; fi
+    sleep 1
+done
+echo "" > $G/UDC 2>/dev/null; sleep 1
