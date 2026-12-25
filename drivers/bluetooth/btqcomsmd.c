@@ -4,6 +4,7 @@
  * Copyright (c) 2015, Sony Mobile Communications Inc.
  */
 
+#include <linux/delay.h>
 #include <linux/module.h>
 #include <linux/slab.h>
 #include <linux/rpmsg.h>
@@ -113,6 +114,11 @@ static int btqcomsmd_setup(struct hci_dev *hdev)
 	if (IS_ERR(skb))
 		return PTR_ERR(skb);
 	kfree_skb(skb);
+
+	/* The core sends another reset right away. When it comes too soon
+	 * after this one, the firmware answers it and then nothing more.
+	 */
+	msleep(50);
 
 	/* Devices do not have persistent storage for BD address. Retrieve
 	 * it from the firmware node property.
