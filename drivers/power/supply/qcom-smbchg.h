@@ -108,6 +108,12 @@
 /* CHGR_CFG bits */
 #define RCHG_LVL_BIT			BIT(0)
 
+/* OTG_OTG_CFG bits */
+#define OTG_HICCUP_EN_BIT		BIT(6)
+
+/* OTG_TRIM6 bits */
+#define OTG_PULSE_SKIP_DIS_BIT		BIT(2)
+
 /* BAT_IF_CMD_CHG bits */
 #define OTG_EN_BIT			BIT(0)
 #define CHG_EN_BIT			BIT(1)

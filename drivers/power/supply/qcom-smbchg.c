@@ -8,6 +8,7 @@
 
 #include <linux/unaligned.h>
 #include <linux/errno.h>
+#include <linux/delay.h>
 #include <linux/extcon-provider.h>
 #include <linux/kernel.h>
 #include <linux/module.h>
@@ -737,6 +738,17 @@ static int smbchg_otg_switch(struct smbchg_chip *chip, bool enable)
 
 	dev_dbg(chip->dev, "%sabling OTG VBUS regulator",
 			enable ? "En" : "Dis");
+
+	/* No pulse skipping while the boost feeds a device; it takes a moment */
+	ret = qcom_pmic_sec_masked_write(chip->regmap,
+					 chip->base + SMBCHG_OTG_TRIM6,
+					 OTG_PULSE_SKIP_DIS_BIT,
+					 enable ? OTG_PULSE_SKIP_DIS_BIT : 0);
+	if (ret)
+		dev_warn(chip->dev, "Failed to set OTG pulse skipping: %pe\n",
+			 ERR_PTR(ret));
+	else if (enable)
+		msleep(20);
 
 	ret = regmap_update_bits(chip->regmap,
 				 chip->base + SMBCHG_BAT_IF_CMD_CHG, OTG_EN_BIT,
@@ -1562,6 +1574,17 @@ static int smbchg_init(struct smbchg_chip *chip)
 		dev_err(chip->dev, "Failed to enable AICL rerun: %pe\n",
 			ERR_PTR(ret));
 		return ret;
+	}
+
+	if (chip->data->smbchg_lite) {
+		/* Let the OTG boost come back by itself after an over-current */
+		ret = qcom_pmic_sec_masked_write(chip->regmap,
+						 chip->base + SMBCHG_OTG_OTG_CFG,
+						 OTG_HICCUP_EN_BIT,
+						 OTG_HICCUP_EN_BIT);
+		if (ret)
+			dev_warn(chip->dev, "Failed to enable OTG hiccup mode: %pe\n",
+				 ERR_PTR(ret));
 	}
 
 	/*
