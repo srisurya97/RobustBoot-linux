@@ -2352,7 +2352,7 @@
 		};
 
 		usb: usb@78db000 {
-			compatible = "qcom,ci-hdrc";
+			compatible = "qcom,msm8937-ci-hdrc", "qcom,ci-hdrc";
 			reg = <0x078db000 0x200>,
 			      <0x078db200 0x200>;
 			interrupts = <GIC_SPI 134 IRQ_TYPE_LEVEL_HIGH>,
