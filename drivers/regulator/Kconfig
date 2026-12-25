@@ -1914,6 +1914,13 @@ config REGULATOR_WM8994
 	  This driver provides support for the voltage regulators on the
 	  WM8994 CODEC.
 
+config REGULATOR_QCOM_PON_SPARE
+	tristate "Qualcomm PMIC spare enable in the power-on block"
+	depends on SPMI && OF
+	help
+	  PMI8950 switches the supply of the vibration motor's driver with a
+	  bit of its power-on block.
+
 config REGULATOR_QCOM_LABIBB
 	tristate "Qualcomm LAB/IBB regulator support"
 	depends on SPMI || COMPILE_TEST
