@@ -3176,10 +3176,6 @@ static int snd_soc_dapm_add_route(struct snd_soc_dapm_context *dapm,
 					break;
 			}
 			sink_ref++;
-			if (sink_ref > 1)
-				dev_warn(dev,
-					"ASoC: sink widget %s overwritten\n",
-					w->name);
 			continue;
 		}
 		if (!wsource && !(strcmp(w->name, source))) {
@@ -3190,17 +3186,22 @@ static int snd_soc_dapm_add_route(struct snd_soc_dapm_context *dapm,
 					break;
 			}
 			source_ref++;
-			if (source_ref > 1)
-				dev_warn(dev,
-					"ASoC: source widget %s overwritten\n",
-					w->name);
 		}
 	}
-	/* use widget from another DAPM context if not found from this */
-	if (!wsink)
+	/*
+	 * use widget from another DAPM context if not found from this; with
+	 * several of the name there it is not clear which one is meant
+	 */
+	if (!wsink) {
 		wsink = wtsink;
-	if (!wsource)
+		if (sink_ref > 1)
+			dev_warn(dev, "ASoC: sink widget %s overwritten\n", sink);
+	}
+	if (!wsource) {
 		wsource = wtsource;
+		if (source_ref > 1)
+			dev_warn(dev, "ASoC: source widget %s overwritten\n", source);
+	}
 
 	ret = -ENODEV;
 	if (!wsource)
