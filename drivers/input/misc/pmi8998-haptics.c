@@ -20,6 +20,7 @@
 #include <linux/of_device.h>
 #include <linux/platform_device.h>
 #include <linux/regmap.h>
+#include <linux/regulator/consumer.h>
 #include <linux/slab.h>
 #include <linux/time.h>
 #include <linux/types.h>
@@ -182,6 +183,8 @@ struct spmi_haptics {
 
 	u8 actuator_type;
 	u8 wave_shape;
+	struct regulator *vcc;
+	bool vcc_on;
 	u8 play_mode;
 	u8 auto_res_mode;
 	int magnitude;
@@ -292,6 +295,17 @@ static int spmi_haptics_module_enable(struct spmi_haptics *haptics, bool enable)
 	u8 val;
 
 	dev_dbg(haptics->dev, "Setting module enable: %d", enable);
+
+	if (enable && !haptics->vcc_on) {
+		int ret = regulator_enable(haptics->vcc);
+
+		if (ret)
+			return ret;
+		haptics->vcc_on = true;
+	} else if (!enable && haptics->vcc_on) {
+		regulator_disable(haptics->vcc);
+		haptics->vcc_on = false;
+	}
 
 	val = enable ? HAP_EN_BIT : 0;
 	return spmi_haptics_write(haptics, haptics->base + HAP_EN_CTL_REG, &val, 1);
@@ -782,7 +796,8 @@ static int spmi_haptics_play_effect(struct input_dev *dev, void *data,
 
 	atomic_set(&haptics->active, 1);
 
-	vmax_mv = ((haptics->vmax - HAP_VMAX_MIN_MV) * haptics->magnitude) / 100 +
+	/* the magnitude is one of 255: at most what the motor is made for */
+	vmax_mv = ((haptics->vmax - HAP_VMAX_MIN_MV) * haptics->magnitude) / 255 +
 					HAP_VMAX_MIN_MV;
 
 	dev_dbg(haptics->dev, "%s: magnitude: %d, vmax: %d", __func__,
@@ -914,7 +929,13 @@ static int spmi_haptics_probe(struct platform_device *pdev)
 		goto register_fail;
 	}
 
+	haptics->vcc = devm_regulator_get(&pdev->dev, "vcc");
+	if (IS_ERR(haptics->vcc))
+		return PTR_ERR(haptics->vcc);
+
 	haptics->current_limit = HAP_ILIM_400_MA;
+	if (!of_property_read_u32(node, "qcom,current-limit-milliamp", &val) && val >= 800)
+		haptics->current_limit = HAP_ILIM_800_MA;
 
 	for (i = 0; i < HAP_WAVE_SAMP_LEN; i++)
 		haptics->wave_samp[i] = HAP_WF_SAMP_MAX;
