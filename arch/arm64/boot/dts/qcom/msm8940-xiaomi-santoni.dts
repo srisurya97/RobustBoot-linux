@@ -283,7 +283,7 @@
 		aux-supply = <&pm8937_l17>;
 
 		orientation = <1>;
-		rotation = <270>;
+		rotation = <90>;
 
 		port {
 			rear_cam_ep: endpoint {
@@ -311,7 +311,7 @@
 		dovdd-supply = <&pm8937_l6>;
 
 		orientation = <0>;
-		rotation = <90>;
+		rotation = <270>;
 
 		port {
 			front_cam_ep: endpoint {
