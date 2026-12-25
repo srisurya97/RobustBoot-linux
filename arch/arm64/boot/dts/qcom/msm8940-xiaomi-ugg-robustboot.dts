@@ -14,11 +14,6 @@
 &blsp1_i2c3 {
 	touchscreen@38 {
 		iovcc-supply = <&pm8937_l6>;
-		status = "okay";
-	};
-
-	touchscreen@5d {
-		status = "okay";
 	};
 };
 

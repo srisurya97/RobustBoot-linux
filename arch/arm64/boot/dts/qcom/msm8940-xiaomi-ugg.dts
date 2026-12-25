@@ -193,6 +193,7 @@
 &blsp1_i2c3 {
 	status = "okay";
 
+	/* one of the two is fitted: qcom_of_hw_prober finds out which */
 	touchscreen@38 {
 		compatible = "edt,edt-ft5406";
 		reg = <0x38>;
@@ -208,7 +209,7 @@
 		touchscreen-size-x = <720>;
 		touchscreen-size-y = <1280>;
 
-		status = "disabled";
+		status = "fail-needs-probe";
 	};
 
 	touchscreen@5d {
@@ -249,7 +250,7 @@
 			0x23 0x1e 0x3e 0x1e 0x01 0x01 0x14 0x50 0x00 0x05 0x00 0x00
 			0x00 0x00 0x00 0x00 0x00 0x00 0x00 0x00 0x00 0x00 0xec 0x01>;
 
-		status = "disabled";
+		status = "fail-needs-probe";
 	};
 };
 
@@ -611,7 +612,7 @@
 		pins = "gpio64", "gpio65";
 		function = "gpio";
 		drive-strength = <8>;
-		bias-pull-up;
+		bias-disable;
 	};
 };
 
