@@ -23,6 +23,8 @@
 #define SMGR_TICKS_PER_SECOND		32768
 #define SMGR_REPORT_RATE_HZ		(SMGR_TICKS_PER_SECOND * 2)
 #define SMGR_VALUE_DIV			65536
+/* Added to a sensor ID to name the reports of its second data type */
+#define SMGR_REPORT_ID_SECONDARY	0x80
 
 struct qcom_smgr {
 	struct device *dev;
@@ -41,7 +43,8 @@ static const char *const qcom_smgr_sensor_type_platform_names[] = {
 	[SNS_SMGR_SENSOR_TYPE_MAG] = "qcom-smgr-mag",
 	[SNS_SMGR_SENSOR_TYPE_PROX_LIGHT] = "qcom-smgr-prox-light",
 	[SNS_SMGR_SENSOR_TYPE_PRESSURE] = "qcom-smgr-pressure",
-	[SNS_SMGR_SENSOR_TYPE_HALL_EFFECT] = "qcom-smgr-hall-effect"
+	[SNS_SMGR_SENSOR_TYPE_HALL_EFFECT] = "qcom-smgr-hall-effect",
+	[SNS_SMGR_SENSOR_TYPE_LIGHT] = "qcom-smgr-light"
 };
 
 static void qcom_smgr_unregister_sensor(void *data)
@@ -113,11 +116,16 @@ static int qcom_smgr_request_all_sensor_info(struct qcom_smgr *smgr,
 	}
 
 	*sensors = devm_kzalloc(smgr->dev,
-				sizeof(struct qcom_smgr_sensor) * resp.item_len,
+				/* room for a light sensor with each */
+				sizeof(struct qcom_smgr_sensor) * resp.item_len * 2,
 				GFP_KERNEL);
+	if (!*sensors)
+		return -ENOMEM;
 
 	for (i = 0; i < resp.item_len; ++i) {
 		(*sensors)[i].id = resp.items[i].id;
+		(*sensors)[i].report_id = resp.items[i].id;
+		(*sensors)[i].data_type = SNS_SMGR_DATA_TYPE_PRIMARY;
 		(*sensors)[i].type =
 			sns_smgr_sensor_type_from_str(resp.items[i].type);
 	}
@@ -210,11 +218,7 @@ static int qcom_smgr_request_buffering(struct qcom_smgr *smgr,
 				       bool enable)
 {
 	struct sns_smgr_buffering_req req = {
-		/*
-		 * Reuse sensor ID as a report ID to avoid having to keep track
-		 * of a separate set of IDs
-		 */
-		.report_id = sensor->id,
+		.report_id = sensor->report_id,
 		.notify_suspend_valid = false
 	};
 	struct sns_smgr_buffering_resp resp = {};
@@ -255,7 +259,7 @@ static int qcom_smgr_request_buffering(struct qcom_smgr *smgr,
 
 		req.item_len = 1;
 		req.items[0].sensor_id = sensor->id;
-		req.items[0].data_type = SNS_SMGR_DATA_TYPE_PRIMARY;
+		req.items[0].data_type = sensor->data_type;
 
 		req.items[0].sampling_rate = sample_rate;
 
@@ -320,7 +324,7 @@ static void qcom_smgr_buffering_report_handler(struct qmi_handle *hdl,
 		sensor = &smgr->sensors[i];
 
 		/* Find sensor matching report */
-		if (sensor->id != ind->report_id)
+		if (sensor->report_id != ind->report_id)
 			continue;
 
 		if (!sensor->iio_dev)
@@ -498,10 +502,28 @@ const struct iio_chan_spec_ext_info qcom_smgr_iio_ext_info[] = {
 };
 EXPORT_SYMBOL_GPL(qcom_smgr_iio_ext_info);
 
+/* Proximity chips give the ambient light as their second data type */
+static void qcom_smgr_add_light(struct qcom_smgr *smgr,
+				struct qcom_smgr_sensor *prox)
+{
+	struct qcom_smgr_sensor *light = &smgr->sensors[smgr->sensor_count];
+
+	light->id = prox->id;
+	light->report_id = prox->id | SMGR_REPORT_ID_SECONDARY;
+	light->type = SNS_SMGR_SENSOR_TYPE_LIGHT;
+	light->data_type = SNS_SMGR_DATA_TYPE_SECONDARY;
+	light->data_type_count = 1;
+	light->data_types = &prox->data_types[SNS_SMGR_DATA_TYPE_SECONDARY];
+	light->data_types[0].cur_sample_rate = light->data_types[0].max_sample_rate;
+	smgr->sensor_count++;
+
+	qcom_smgr_register_sensor(smgr, light);
+}
+
 static int qcom_smgr_probe(struct qrtr_device *qdev)
 {
 	struct qcom_smgr *smgr;
-	int i, j;
+	int i, j, count;
 	int ret;
 
 	smgr = devm_kzalloc(&qdev->dev, sizeof(*smgr), GFP_KERNEL);
@@ -533,9 +555,10 @@ static int qcom_smgr_probe(struct qrtr_device *qdev)
 		return ret;
 	}
 	smgr->sensor_count = ret;
+	count = ret;
 
 	/* Get primary and secondary sensors from each sensor ID */
-	for (i = 0; i < smgr->sensor_count; i++) {
+	for (i = 0; i < count; i++) {
 		ret = qcom_smgr_request_single_sensor_info(smgr,
 							   &smgr->sensors[i]);
 		if (ret < 0) {
@@ -557,6 +580,10 @@ static int qcom_smgr_probe(struct qrtr_device *qdev)
 		}
 
 		qcom_smgr_register_sensor(smgr, &smgr->sensors[i]);
+
+		if (smgr->sensors[i].type == SNS_SMGR_SENSOR_TYPE_PROX_LIGHT &&
+		    smgr->sensors[i].data_type_count > SNS_SMGR_DATA_TYPE_SECONDARY)
+			qcom_smgr_add_light(smgr, &smgr->sensors[i]);
 	}
 
 	return 0;
