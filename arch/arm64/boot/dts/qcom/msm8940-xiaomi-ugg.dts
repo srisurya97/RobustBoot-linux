@@ -285,6 +285,12 @@
 		compatible = "xiaomi,ugg-panel";
 
 		reg = <0>;
+		/* three makers, the same as in the Note 5A (ugglite); not tried on a phone */
+		qcom,bootloader-panels =
+			"qcom,mdss_dsi_hx_otm1901a_720p_video", "xiaomi,ugglite-otm1901a-hx",
+			"qcom,mdss_dsi_tm_otm1901a_720p_video", "xiaomi,ugglite-otm1901a-tm",
+			"qcom,mdss_dsi_sc_ili9881c_720p_video", "xiaomi,ugglite-ili9881c-sc";
+
 		reset-gpios = <&tlmm 60 GPIO_ACTIVE_LOW>;
 
 		vddio-supply = <&pm8937_l6>;
