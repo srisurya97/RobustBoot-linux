@@ -373,7 +373,7 @@ static int qcom_flash_fled_regulator_on(struct qcom_flash_device *leds_dev)
 	if (leds_dev->flash_regulator_on)
 		return 0;
 
-	rc = regulator_enable(leds_dev->flash_supply);
+	rc = leds_dev->flash_supply ? regulator_enable(leds_dev->flash_supply) : 0;
 	if (rc) {
 		dev_err(leds_dev->dev, "Regulator enable failed(%d)\n", rc);
 		return rc;
@@ -412,7 +412,7 @@ static int qcom_flash_fled_regulator_off(struct qcom_flash_device *leds_dev)
 	if (enable)
 		return 0;
 
-	rc = regulator_disable(leds_dev->flash_supply);
+	rc = leds_dev->flash_supply ? regulator_disable(leds_dev->flash_supply) : 0;
 	if (rc) {
 		dev_err(leds_dev->dev, "Regulator disable failed(%d)\n", rc);
 		return rc;
@@ -430,7 +430,7 @@ static int qcom_flash_torch_regulator_on(struct qcom_flash_device *leds_dev)
 	if (leds_dev->torch_regulator_on)
 		return 0;
 
-	rc = regulator_enable(leds_dev->torch_supply);
+	rc = leds_dev->torch_supply ? regulator_enable(leds_dev->torch_supply) : 0;
 	if (rc) {
 		dev_err(leds_dev->dev, "Regulator enable failed(%d)\n", rc);
 		return rc;
@@ -454,7 +454,7 @@ static int qcom_flash_torch_regulator_off(struct qcom_flash_device *leds_dev)
 	if (rc)
 		dev_err(leds_dev->dev, "Enable reg write failed(%d)\n", rc);
 
-	rc = regulator_disable(leds_dev->torch_supply);
+	rc = leds_dev->torch_supply ? regulator_disable(leds_dev->torch_supply) : 0;
 	if (rc) {
 		dev_err(leds_dev->dev, "Regulator disable failed(%d)\n", rc);
 		return rc;
@@ -1115,8 +1115,20 @@ static int qcom_flash_parse_dt(struct device *dev,
 	}
 	cfg->base = val;
 
-	cfg->flash_supply = devm_regulator_get(dev, "flash-boost");
-	cfg->torch_supply = devm_regulator_get(dev, "torch-boost");
+	/* PMI8950's flash needs none: its supply is inside the PMIC */
+	cfg->flash_supply = devm_regulator_get_optional(dev, "flash-boost");
+	if (IS_ERR(cfg->flash_supply)) {
+		if (PTR_ERR(cfg->flash_supply) != -ENODEV)
+			return PTR_ERR(cfg->flash_supply);
+		cfg->flash_supply = NULL;
+	}
+
+	cfg->torch_supply = devm_regulator_get_optional(dev, "torch-boost");
+	if (IS_ERR(cfg->torch_supply)) {
+		if (PTR_ERR(cfg->torch_supply) != -ENODEV)
+			return PTR_ERR(cfg->torch_supply);
+		cfg->torch_supply = NULL;
+	}
 
 	for_each_available_child_of_node(node, child_node) {
 		/* LED properties */
