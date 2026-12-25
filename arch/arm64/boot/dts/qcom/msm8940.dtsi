@@ -69,7 +69,7 @@
 	ipa: ipa@7900000 {
 		compatible = "qcom,ipa-lite-v2.6";
 		reg = <0x7900000 0x47000>;
-		clocks = <&rpmcc RPM_SMD_IPA_CLK>;
+		clocks = <&rpmcc RPM_SMD_IPA_A_CLK>;
 		interrupts = <GIC_SPI 228 IRQ_TYPE_EDGE_RISING>,
 			     <GIC_SPI 230 IRQ_TYPE_LEVEL_HIGH>;
 		interrupt-names = "ipa", "dma";
@@ -137,54 +137,66 @@
 
 &cpu_opp_table_c0 {
 	opp-400000000 {
+		opp-peak-kBps = <1609000>;
 		opp-hz = /bits/ 64 <400000000>;
 		opp-microvolt = <1050000 1050000 1350000>;
 	};
 
 	opp-768000000 {
+		opp-peak-kBps = <2929000>;
 		opp-microvolt = <1050000 1050000 1350000>;
 	};
 
 	opp-902400000 {
+		opp-peak-kBps = <2929000>;
 		opp-microvolt = <1050000 1050000 1350000>;
 	};
 
 	opp-998400000 {
+		opp-peak-kBps = <4249000>;
 		opp-microvolt = <1230000 1230000 1350000>;
 	};
 
 	opp-1094400000 {
+		opp-peak-kBps = <4249000>;
 		opp-microvolt = <1230000 1230000 1350000>;
 	};
 };
 
 &cpu_opp_table_c1 {
 	opp-400000000 {
+		opp-peak-kBps = <1609000>;
 		opp-hz = /bits/ 64 <400000000>;
 		opp-microvolt = <1050000 1050000 1350000>;
 	};
 
 	opp-960000000 {
+		opp-peak-kBps = <2929000>;
 		opp-microvolt = <1050000 1050000 1350000>;
 	};
 
 	opp-1094400000 {
+		opp-peak-kBps = <4249000>;
 		opp-microvolt = <1050000 1050000 1350000>;
 	};
 
 	opp-1209600000 {
+		opp-peak-kBps = <5053000>;
 		opp-microvolt = <1230000 1230000 1350000>;
 	};
 
 	opp-1248000000 {
+		opp-peak-kBps = <5053000>;
 		opp-microvolt = <1230000 1230000 1350000>;
 	};
 
 	opp-1344000000 {
+		opp-peak-kBps = <7372800>;
 		opp-microvolt = <1230000 1230000 1350000>;
 	};
 
 	opp-1401600000 {
+		opp-peak-kBps = <7372800>;
 		opp-microvolt = <1230000 1230000 1350000>;
 	};
 };
@@ -308,12 +320,14 @@
 &gpu_opp_table {
 	opp-475000000 {
 		opp-hz = /bits/ 64 <475000000>;
+		opp-peak-kBps = <7372800>;
 		opp-supported-hw = <0x1>;
 		required-opps = <&rpmpd_opp_binning>;
 	};
 
 	opp-500000000 {
 		opp-hz = /bits/ 64 <500000000>;
+		opp-peak-kBps = <7372800>;
 		opp-supported-hw = <0x2>;
 		required-opps = <&rpmpd_opp_binning>;
 	};
@@ -323,4 +337,8 @@
 	rpmpd_opp_binning: opp10 {
 		opp-level = <RPM_SMD_LEVEL_BINNING>;
 	};
+};
+
+&snoc {
+	compatible = "qcom,msm8940-snoc";
 };
