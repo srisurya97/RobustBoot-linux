@@ -213,7 +213,8 @@
 
 static u16 vfe_get_ub_size(u8 vfe_id)
 {
-	if (vfe_id == 0)
+	/* each VFE has a buffer of its own, of the same size (MSM8937, MSM8953) */
+	if (vfe_id <= 1)
 		return MSM_VFE_VFE0_UB_SIZE_RDI;
 
 	return 0;
