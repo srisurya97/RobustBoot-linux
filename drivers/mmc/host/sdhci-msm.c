@@ -6,6 +6,9 @@
  */
 
 #include <linux/module.h>
+#include <linux/pm_qos.h>
+#include <linux/interrupt.h>
+#include <linux/cpu.h>
 #include <linux/delay.h>
 #include <linux/mmc/mmc.h>
 #include <linux/pm_runtime.h>
@@ -312,6 +315,8 @@ struct sdhci_msm_host {
 	u32 ddr_config;
 	bool vqmmc_enabled;
 	bool non_cqe_ice_init_done;
+	struct dev_pm_qos_request irq_cpu_qos;
+	int irq_cpu;
 };
 
 static const struct sdhci_msm_offset *sdhci_priv_msm_offset(struct sdhci_host *host)
@@ -2934,10 +2939,54 @@ static void sdhci_msm_remove(struct platform_device *pdev)
 	pm_runtime_disable(&pdev->dev);
 	pm_runtime_put_noidle(&pdev->dev);
 
+	if (dev_pm_qos_request_active(&msm_host->irq_cpu_qos))
+		dev_pm_qos_remove_request(&msm_host->irq_cpu_qos);
+
 	clk_bulk_disable_unprepare(ARRAY_SIZE(msm_host->bulk_clks),
 				   msm_host->bulk_clks);
 	if (!IS_ERR(msm_host->bus_clk))
 		clk_disable_unprepare(msm_host->bus_clk);
+}
+
+/* us; enough for WFI, nothing deeper */
+#define SDHCI_MSM_IRQ_CPU_LATENCY	2
+
+/*
+ * A CPU that goes to a deep idle state between the requests and has to come
+ * back for each completion costs up to a third of the speed. While the
+ * controller is in use the CPU that takes its interrupt stays out of them.
+ */
+static void sdhci_msm_irq_cpu_qos(struct sdhci_msm_host *msm_host, int irq,
+				  bool active)
+{
+	struct dev_pm_qos_request *req = &msm_host->irq_cpu_qos;
+	const struct cpumask *mask;
+	int cpu;
+
+	if (!active) {
+		if (dev_pm_qos_request_active(req))
+			dev_pm_qos_update_request(req,
+					PM_QOS_RESUME_LATENCY_NO_CONSTRAINT);
+		return;
+	}
+
+	mask = irq_get_effective_affinity_mask(irq);
+	cpu = mask ? cpumask_first(mask) : 0;
+	if (cpu >= nr_cpu_ids)
+		return;
+
+	if (dev_pm_qos_request_active(req)) {
+		if (cpu == msm_host->irq_cpu) {
+			dev_pm_qos_update_request(req, SDHCI_MSM_IRQ_CPU_LATENCY);
+			return;
+		}
+		dev_pm_qos_remove_request(req);
+	}
+
+	if (dev_pm_qos_add_request(get_cpu_device(cpu), req,
+				   DEV_PM_QOS_RESUME_LATENCY,
+				   SDHCI_MSM_IRQ_CPU_LATENCY) >= 0)
+		msm_host->irq_cpu = cpu;
 }
 
 static int sdhci_msm_runtime_suspend(struct device *dev)
@@ -2950,6 +2999,8 @@ static int sdhci_msm_runtime_suspend(struct device *dev)
 	spin_lock_irqsave(&host->lock, flags);
 	host->runtime_suspended = true;
 	spin_unlock_irqrestore(&host->lock, flags);
+
+	sdhci_msm_irq_cpu_qos(msm_host, host->irq, false);
 
 	/* Drop the performance vote */
 	dev_pm_opp_set_rate(dev, 0);
@@ -2990,6 +3041,8 @@ static int sdhci_msm_runtime_resume(struct device *dev)
 	spin_lock_irqsave(&host->lock, flags);
 	host->runtime_suspended = false;
 	spin_unlock_irqrestore(&host->lock, flags);
+
+	sdhci_msm_irq_cpu_qos(msm_host, host->irq, true);
 
 	return ret;
 }
