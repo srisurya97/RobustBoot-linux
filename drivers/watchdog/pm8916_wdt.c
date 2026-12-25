@@ -36,6 +36,14 @@
 #define PM8916_WDT_MIN_TIMEOUT		1
 #define PM8916_WDT_MAX_TIMEOUT		127
 
+/*
+ * For tests of suspend itself: it lies in the PMIC and also ends a processor
+ * that never comes back.
+ */
+static bool in_suspend;
+module_param(in_suspend, bool, 0644);
+MODULE_PARM_DESC(in_suspend, "Go on counting in system suspend (default: no)");
+
 struct pm8916_wdt {
 	struct regmap *regmap;
 	struct watchdog_device wdev;
@@ -237,7 +245,7 @@ static int pm8916_wdt_suspend(struct device *dev)
 {
 	struct pm8916_wdt *wdt = dev_get_drvdata(dev);
 
-	if (watchdog_active(&wdt->wdev))
+	if (watchdog_active(&wdt->wdev) && !in_suspend)
 		return pm8916_wdt_stop(&wdt->wdev);
 
 	return 0;
