@@ -83,46 +83,56 @@
 /*
  * All eight are Cortex-A53, but one cluster runs at up to 1.4 GHz and the
  * other at 1.09: with this the scheduler takes the speed into account and
- * gives heavy work to the fast ones.
+ * gives heavy work to the fast ones. The power coefficients are from the energy
+ * costs in Android's device tree: at the same speed a fast core takes four to
+ * six times as much, so light work belongs on the others.
  */
 &cpu0 {
 	cpu-supply = <&vdd_apc>;
 	capacity-dmips-mhz = <1024>;
+	dynamic-power-coefficient = <130>;
 };
 
 &cpu1 {
 	cpu-supply = <&vdd_apc>;
 	capacity-dmips-mhz = <1024>;
+	dynamic-power-coefficient = <130>;
 };
 
 &cpu2 {
 	cpu-supply = <&vdd_apc>;
 	capacity-dmips-mhz = <1024>;
+	dynamic-power-coefficient = <130>;
 };
 
 &cpu3 {
 	cpu-supply = <&vdd_apc>;
 	capacity-dmips-mhz = <1024>;
+	dynamic-power-coefficient = <130>;
 };
 
 &cpu4 {
 	cpu-supply = <&vdd_apc>;
 	capacity-dmips-mhz = <1024>;
+	dynamic-power-coefficient = <820>;
 };
 
 &cpu5 {
 	cpu-supply = <&vdd_apc>;
 	capacity-dmips-mhz = <1024>;
+	dynamic-power-coefficient = <820>;
 };
 
 &cpu6 {
 	cpu-supply = <&vdd_apc>;
 	capacity-dmips-mhz = <1024>;
+	dynamic-power-coefficient = <820>;
 };
 
 &cpu7 {
 	cpu-supply = <&vdd_apc>;
 	capacity-dmips-mhz = <1024>;
+	dynamic-power-coefficient = <820>;
 };
 
 /*
