@@ -648,11 +648,11 @@
 	pin-switches = "Headphones", "Speaker";
 	audio-routing =
 		"Speaker", "Speaker Amp OUT",
-		"Speaker Amp IN", "HPHR",
+		"Speaker Amp IN", "HPH_R",
 		"Headphones", "Headphones Switch OUTL",
 		"Headphones", "Headphones Switch OUTR",
-		"Headphones Switch INL", "HPHL",
-		"Headphones Switch INR", "HPHR",
+		"Headphones Switch INL", "HPH_L",
+		"Headphones Switch INR", "HPH_R",
 		"AMIC1", "MIC BIAS External1",
 		"AMIC2", "MIC BIAS Internal2",
 		"AMIC3", "MIC BIAS External1",
