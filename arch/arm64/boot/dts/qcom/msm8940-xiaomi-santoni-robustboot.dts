@@ -4,6 +4,9 @@
 
 /* no display driver in this kernel: all of the bootloader's clocks stay */
 &framebuffer0 {
+	vdd-supply = <&pm8937_l17>;
+	vsp-supply = <&lab>;
+	vsn-supply = <&ibb>;
 	clocks = <&gcc GCC_MDSS_AHB_CLK>,
 		 <&gcc GCC_MDSS_AXI_CLK>,
 		 <&gcc GCC_MDSS_VSYNC_CLK>,

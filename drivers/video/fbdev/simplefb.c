@@ -17,6 +17,7 @@
 #include <linux/errno.h>
 #include <linux/fb.h>
 #include <linux/io.h>
+#include <linux/interconnect.h>
 #include <linux/module.h>
 #include <linux/of.h>
 #include <linux/of_clk.h>
@@ -526,6 +527,32 @@ static int simplefb_attach_genpds(struct simplefb_par *par,
 }
 #endif
 
+/*
+ * The display goes on reading the framebuffer: on buses that are scaled by need
+ * its share has to be asked for, twice the plain rate at 60 Hz for the bursts.
+ */
+static int simplefb_attach_icc(struct platform_device *pdev,
+			       const struct simplefb_params *params)
+{
+	struct device *dev = &pdev->dev;
+	u32 kbps = params->stride * params->height / 1000 * 60;
+	struct icc_path *path;
+	int i, count, ret;
+
+	count = of_count_phandle_with_args(dev->of_node, "interconnects",
+					   "#interconnect-cells");
+	for (i = 0; i < count / 2; i++) {
+		path = devm_of_icc_get_by_index(dev, i);
+		if (IS_ERR(path))
+			return PTR_ERR(path);
+		ret = icc_set_bw(path, kbps, 2 * kbps);
+		if (ret)
+			dev_warn(dev, "no bandwidth on path %d: %d\n", i, ret);
+	}
+
+	return 0;
+}
+
 static int simplefb_probe(struct platform_device *pdev)
 {
 	int ret;
@@ -555,6 +582,10 @@ static int simplefb_probe(struct platform_device *pdev)
 	} else {
 		res = &params.memory;
 	}
+
+	ret = simplefb_attach_icc(pdev, &params);
+	if (ret)
+		return dev_err_probe(&pdev->dev, ret, "no interconnect\n");
 
 	mem = request_mem_region(res->start, resource_size(res), "simplefb");
 	if (!mem) {
