@@ -190,6 +190,9 @@ static int ci_hdrc_msm_probe(struct platform_device *pdev)
 	ci->pdata.flags	= CI_HDRC_REGS_SHARED | CI_HDRC_DISABLE_STREAMING |
 			  CI_HDRC_OVERRIDE_AHB_BURST |
 			  CI_HDRC_OVERRIDE_PHY_CONTROL;
+	/* Android has streaming on here; without it a stick reads a third slower */
+	if (of_device_is_compatible(pdev->dev.of_node, "qcom,msm8937-ci-hdrc"))
+		ci->pdata.flags &= ~CI_HDRC_DISABLE_STREAMING;
 	ci->pdata.notify_event = ci_hdrc_msm_notify_event;
 
 	reset = devm_reset_control_get(&pdev->dev, "core");
