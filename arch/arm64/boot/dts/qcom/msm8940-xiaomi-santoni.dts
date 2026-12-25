@@ -271,7 +271,8 @@
 		clock-frequency = <24000000>;
 
 		pinctrl-0 = <&cam_sensor_rear_default>, <&camss_mclk0_default>;
-		pinctrl-names = "default";
+		pinctrl-1 = <&cam_sensor_rear_sleep>;
+		pinctrl-names = "default", "sleep";
 
 		reset-gpios = <&tlmm 36 GPIO_ACTIVE_LOW>;
 
@@ -697,6 +698,15 @@
 			bias-disable;
 			output-high;
 		};
+	};
+
+	/* nothing driven high into a sensor without supplies */
+	cam_sensor_rear_sleep: cam-sensor-rear-sleep-state {
+		pins = "gpio26", "gpio35", "gpio36";
+		function = "gpio";
+		drive-strength = <2>;
+		bias-pull-down;
+		output-low;
 	};
 
 	gpio_keys_default: gpio-keys-default-state {

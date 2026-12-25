@@ -7,6 +7,7 @@
 #include <linux/i2c.h>
 #include <linux/module.h>
 #include <linux/of_device.h>
+#include <linux/pinctrl/consumer.h>
 #include <linux/pm_runtime.h>
 #include <linux/regmap.h>
 #include <linux/regulator/consumer.h>
@@ -1284,15 +1285,12 @@ error:
 	return ret;
 }
 
-static int s5k2xx_power_on(struct device *dev)
+static int s5k2xx_power_up(struct device *dev)
 {
 	struct i2c_client *client = to_i2c_client(dev);
 	struct v4l2_subdev *sd = i2c_get_clientdata(client);
 	struct s5k2xx *s5k2xx = to_s5k2(sd);
 	int ret;
-
-	if ((s5k2xx->enabled)++)
-		return 0;
 
 	ret = regulator_bulk_enable(S5K2XX_NUM_SUPPLIES,
 				    s5k2xx->supplies);
@@ -1317,6 +1315,13 @@ static int s5k2xx_power_on(struct device *dev)
 		goto reg_off;
 	}
 
+	/*
+	 * Its other pins (standby, clock) only now: driven while the supplies are
+	 * off they feed the chip, which is then never quite off and may come up
+	 * without answering, or answer and send no picture
+	 */
+	pinctrl_pm_select_default_state(dev);
+
 	usleep_range(1000, 2000);
 
 	gpiod_set_value_cansleep(s5k2xx->reset_gpio, 0);
@@ -1331,19 +1336,54 @@ reg_off:
 	return ret;
 }
 
+static void s5k2xx_power_down(struct device *dev)
+{
+	struct v4l2_subdev *sd = i2c_get_clientdata(to_i2c_client(dev));
+	struct s5k2xx *s5k2xx = to_s5k2(sd);
+
+	gpiod_set_value_cansleep(s5k2xx->reset_gpio, 1);
+	pinctrl_pm_select_sleep_state(dev);
+	clk_disable_unprepare(s5k2xx->mclk);
+	regulator_bulk_disable(S5K2XX_NUM_SUPPLIES, s5k2xx->supplies);
+}
+
+static int s5k2xx_power_on(struct device *dev)
+{
+	struct v4l2_subdev *sd = i2c_get_clientdata(to_i2c_client(dev));
+	struct s5k2xx *s5k2xx = to_s5k2(sd);
+	int ret, tries;
+	u32 val;
+
+	if ((s5k2xx->enabled)++)
+		return 0;
+
+	for (tries = 1; ; tries++) {
+		ret = s5k2xx_power_up(dev);
+		if (ret)
+			break;
+		ret = regmap_read(s5k2xx->rmap, S5K2XX_REG_CHIP_ID, &val);
+		if (!ret)
+			return 0;
+		s5k2xx_power_down(dev);
+		if (tries == 5)
+			break;
+		dev_info(dev, "no answer after power-up (%d), once more\n", ret);
+		msleep(50);
+	}
+
+	s5k2xx->enabled--;
+	return ret;
+}
+
 static int s5k2xx_power_off(struct device *dev)
 {
-	struct i2c_client *client = to_i2c_client(dev);
-	struct v4l2_subdev *sd = i2c_get_clientdata(client);
+	struct v4l2_subdev *sd = i2c_get_clientdata(to_i2c_client(dev));
 	struct s5k2xx *s5k2xx = to_s5k2(sd);
 
 	if (--(s5k2xx->enabled) > 0)
 		return 0;
 
-	gpiod_set_value_cansleep(s5k2xx->reset_gpio, 1);
-
-	regulator_bulk_disable(S5K2XX_NUM_SUPPLIES, s5k2xx->supplies);
-	clk_disable_unprepare(s5k2xx->mclk);
+	s5k2xx_power_down(dev);
 
 	return 0;
 }
@@ -1604,7 +1644,7 @@ static const struct regmap_config s5k2xx_regmap_config = {
 static int s5k2xx_probe(struct i2c_client *client)
 {
 	struct s5k2xx *s5k2xx;
-	int ret, tries;
+	int ret;
 
 	s5k2xx = devm_kzalloc(&client->dev, sizeof(*s5k2xx), GFP_KERNEL);
 	if (!s5k2xx)
@@ -1630,20 +1670,11 @@ static int s5k2xx_probe(struct i2c_client *client)
 
 	v4l2_i2c_subdev_init(&s5k2xx->sd, client, &s5k2xx_subdev_ops);
 
-	/*
-	 * Seen on santoni: brought up at the same moment as the other camera on
-	 * its supplies and bus, the sensor does not answer, however often it is
-	 * asked. From a fresh start it does.
-	 */
-	for (tries = 5; tries; tries--) {
-		s5k2xx_power_on(&client->dev);
-		ret = s5k2xx_identify_module(s5k2xx);
-		if (!ret || tries == 1)
-			break;
-		dev_dbg(&client->dev, "no answer (%d), once more\n", ret);
-		s5k2xx_power_off(&client->dev);
-		msleep(50);
-	}
+	ret = s5k2xx_power_on(&client->dev);
+	if (ret)
+		return dev_err_probe(&client->dev, ret, "does not answer\n");
+
+	ret = s5k2xx_identify_module(s5k2xx);
 	if (ret) {
 		dev_err(&client->dev, "failed to find sensor: %d", ret);
 		goto power_off;
