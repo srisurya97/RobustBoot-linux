@@ -283,7 +283,7 @@
 		aux-supply = <&pm8937_l17>;
 
 		orientation = <1>;
-		rotation = <270>;
+		rotation = <90>;
 
 		port {
 			rear_cam_ep: endpoint {
@@ -311,7 +311,7 @@
 		dovdd-supply = <&pm8937_l6>;
 
 		orientation = <0>;
-		rotation = <90>;
+		rotation = <270>;
 
 		port {
 			front_cam_ep: endpoint {
@@ -648,11 +648,11 @@
 	pin-switches = "Headphones", "Speaker";
 	audio-routing =
 		"Speaker", "Speaker Amp OUT",
-		"Speaker Amp IN", "HPHR",
+		"Speaker Amp IN", "HPH_R",
 		"Headphones", "Headphones Switch OUTL",
 		"Headphones", "Headphones Switch OUTR",
-		"Headphones Switch INL", "HPHL",
-		"Headphones Switch INR", "HPHR",
+		"Headphones Switch INL", "HPH_L",
+		"Headphones Switch INR", "HPH_R",
 		"AMIC1", "MIC BIAS External1",
 		"AMIC2", "MIC BIAS Internal2",
 		"AMIC3", "MIC BIAS External1",
