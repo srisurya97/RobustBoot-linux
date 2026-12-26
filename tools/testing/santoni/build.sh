@@ -6,7 +6,7 @@ S=$(cd "$(dirname "$0")/../../.." && pwd); O=${1:?output folder}; mkdir -p "$O";
 T="msm8940-xiaomi-santoni.dtb msm8940-xiaomi-ugg.dtb"
 C="santoni_defconfig pmos.config santoni.config"   # arch/arm64/configs/
 echo "source: $(git rev-parse --short=12 HEAD)$(git diff --quiet HEAD || echo ' + changes')"
-M=(make "-j$(nproc)" "O=$O" ARCH=arm64 LLVM=1)
+M=(make "-j$(nproc)" "O=$O" ARCH=arm64 LLVM=1 LOCALVERSION=)   # LOCALVERSION=: no "+" after the name
 "${M[@]}" $C > "$O/config.log" 2>&1
 lost=0; while read -r l; do case $l in CONFIG_*) grep -qxF -- "$l" "$O/.config" || { echo "LOST: $l"; lost=1; } ;; esac
 done < arch/arm64/configs/santoni.config; [ $lost = 0 ]
