@@ -6,52 +6,48 @@ of [RobustBoot](https://github.com/srisurya97/RobustBoot), and the ground for wh
 It is Linus's v7.4, the work of [msm89x7-mainline](https://github.com/msm89x7-mainline/linux), and our changes on top.
 Linux's own introduction is in [README](../README).
 
+## Version
+| | |
+|---|---|
+| Linux | 7.4 ([Linus's tag](https://github.com/torvalds/linux/tree/v7.4)) |
+| Last tag | `v0.7.2-mainline-7.4`, 2026-12-27: the kernel of RobustBoot 0.7.2 and RobustOS-UbuntuTouch 0.2 |
+| Its name when it runs | `7.4.0-RobustBoot-mainline` (whole systems) |
+| Every version | [changelog.txt](../changelog.txt) |
+
 | Phone | State |
 |---|---|
-| Xiaomi Redmi 4X (santoni) | developed and tried on one phone |
-| Xiaomi Redmi Note 5A Prime / Y1 (ugg) | in RobustBoot's image; the touch repair and the display drivers are not tried on the phone yet |
+| Xiaomi Redmi 4X (santoni) | developed and tried on one phone: [what works](../Documentation/robustboot/STATE.md) |
+| Xiaomi Redmi Note 5A Prime / Y1 (ugg) | in RobustBoot's image: screen and touch work there up to 0.7.1 (tester). The display's own driver: not tried; the cameras have no entries yet |
 
-## Git flow
-`<ver>` is the Linux version, 7.4 today.
-
-```
-robustboot-mainline-<ver> ──┬──► robustboot-mainline ──► tag
-                            │
-                            └──► robustboot-mainline-<ver>-android ──► robustboot-mainline-android
-```
-
-| Branch | For | Gets merges from |
+## Taken from others
+| Part | Version | For |
 |---|---|---|
-| `robustboot-mainline-<ver>` | the daily work | nothing, commits go here |
-| `robustboot-mainline` | tested; RobustBoot is released from it | `robustboot-mainline-<ver>` |
-| `robustboot-mainline-<ver>-android` | the same kernel, and what only Android (GSI) needs | `robustboot-mainline-<ver>` |
-| `robustboot-mainline-android` | the tested kernel for Android | `robustboot-mainline-<ver>-android` |
-| `msm89x7/7.1.3` | the original project's, stays as it is | nothing |
+| [Linux](https://github.com/torvalds/linux) | v7.4 | everything |
+| [msm89x7-mainline](https://github.com/msm89x7-mainline/linux) | their 7.3 development branch, moved to 7.4 | the chips, panels, sound, modem |
+| [Mi-Thorium's kernel and device trees](https://github.com/Mi-Thorium) | 4.19 | the maker's values |
+| Android's [dm-default-key](https://android.googlesource.com/kernel/common/) | rewritten for Linux 7.4 | encrypted storage |
 
-1. Merges go in the direction of the arrows, never back. `robustboot-mainline` never goes into an Android branch directly.
-2. A change is made once, where its arrow begins: on `robustboot-mainline-<ver>`; what only Android needs on
-   `robustboot-mainline-<ver>-android`.
-3. Merge with `--no-ff`; fetch the target branch first.
-4. A main branch gets only what was built and tried on a phone.
-5. Tags name the exact source of a released RobustBoot image (`v0.6.2-mainline-7.4`) and never move.
-6. Any other branch is a short trial and is deleted once merged.
+Build tools: clang and lld 19, Rust 1.85 (for Binder). Who wrote what: [CREDITS.md](../Documentation/robustboot/CREDITS.md).
 
-```sh
-# tested work into the main branch
-git switch robustboot-mainline && git pull --ff-only
-git merge --no-ff robustboot-mainline-7.4 && git push
+## Folders
+Linux's own, and in them ours: the list is in [ARCHITECTURE.md](../Documentation/robustboot/ARCHITECTURE.md).
 
-# the same work into the kernel for Android
-git switch robustboot-mainline-7.4-android && git pull --ff-only
-git merge --no-ff robustboot-mainline-7.4 && git push
-git switch robustboot-mainline-android && git pull --ff-only
-git merge --no-ff robustboot-mainline-7.4-android && git push
-```
+| Path | What |
+|---|---|
+| `Documentation/robustboot/` | our documents |
+| `arch/arm64/boot/dts/qcom/` | the chips and phones: `msm8940.dtsi`, `msm8940-xiaomi-*.dts` |
+| `arch/arm64/configs/` | `santoni_defconfig`, `pmos.config`, `santoni.config` |
+| `drivers/`, `sound/`, `fs/`, `block/` | Linux's drivers, with ours in files of their own |
+| `tools/testing/santoni/` | build the whole phone's kernel, a small system to try it |
 
-**A new Linux version:** `robustboot-mainline-<new>` from the last version's branch, and Linus's tag `v<new>` merged into it. Then
-`robustboot-mainline-<new>-android` from the last Android version branch, and `robustboot-mainline-<new>` merged into it.
-
-RobustBoot names the commit it is built with (`MAINLINE_REV` in its `source.env`): change it there after a change here.
+## Documents
+| I want to | Read |
+|---|---|
+| fetch, build, start, find a fault | [BRINGUP.md](../Documentation/robustboot/BRINGUP.md) |
+| know which branch, how to merge and tag | [WORKFLOW.md](../Documentation/robustboot/WORKFLOW.md) |
+| understand how it is put together | [ARCHITECTURE.md](../Documentation/robustboot/ARCHITECTURE.md) |
+| add a phone | [PORTING.md](../Documentation/robustboot/PORTING.md) |
+| know what works, what is pending | [STATE.md](../Documentation/robustboot/STATE.md), [TODO.md](../Documentation/robustboot/TODO.md) |
 
 ## Configurations
 | Kernel for | Configuration | Where |
@@ -60,5 +56,7 @@ RobustBoot names the commit it is built with (`MAINLINE_REV` in its `source.env`
 | Android on it | the same + `android-santoni.config` | only on the Android branches; never started on a phone yet |
 | RobustBoot | its own, small | in the [RobustBoot](https://github.com/srisurya97/RobustBoot) repository |
 
-The state of every part of the phone is in RobustBoot's
-[work list](https://github.com/srisurya97/RobustBoot/blob/main/docs/kernel/WORK-LIST.md).
+What RobustBoot needs of this kernel, and why: [its KERNEL.md](https://github.com/srisurya97/RobustBoot/blob/main/docs/KERNEL.md).
+
+## License
+GPL-2.0, as Linux: [COPYING](../COPYING).
