@@ -14,16 +14,20 @@
 #include <drm/drm_panel.h>
 #include <drm/drm_probe_helper.h>
 
+#include "msm89x7-panel.h"
+
 struct nt35521s_ebbg {
 	struct drm_panel panel;
 	struct mipi_dsi_device *dsi;
-	struct regulator_bulk_data *supplies;
+	struct msm89x7_panel common;
 	struct gpio_desc *reset_gpio;
 };
 
 static const struct regulator_bulk_data nt35521s_ebbg_supplies[] = {
-	{ .supply = "vsn" },
+	{ .supply = "vdd" },
+	{ .supply = "vddio" },
 	{ .supply = "vsp" },
+	{ .supply = "vsn" },
 };
 
 static inline struct nt35521s_ebbg *to_nt35521s_ebbg(struct drm_panel *panel)
@@ -31,8 +35,10 @@ static inline struct nt35521s_ebbg *to_nt35521s_ebbg(struct drm_panel *panel)
 	return container_of_const(panel, struct nt35521s_ebbg, panel);
 }
 
-static void nt35521s_ebbg_reset(struct nt35521s_ebbg *ctx)
+static void nt35521s_ebbg_reset(struct drm_panel *panel)
 {
+	struct nt35521s_ebbg *ctx = to_nt35521s_ebbg(panel);
+
 	gpiod_set_value_cansleep(ctx->reset_gpio, 0);
 	usleep_range(5000, 6000);
 	gpiod_set_value_cansleep(ctx->reset_gpio, 1);
@@ -41,8 +47,9 @@ static void nt35521s_ebbg_reset(struct nt35521s_ebbg *ctx)
 	msleep(80);
 }
 
-static int nt35521s_ebbg_on(struct nt35521s_ebbg *ctx)
+static int nt35521s_ebbg_on(struct drm_panel *panel)
 {
+	struct nt35521s_ebbg *ctx = to_nt35521s_ebbg(panel);
 	struct mipi_dsi_multi_context dsi_ctx = { .dsi = ctx->dsi };
 
 	ctx->dsi->mode_flags |= MIPI_DSI_MODE_LPM;
@@ -83,8 +90,9 @@ static int nt35521s_ebbg_on(struct nt35521s_ebbg *ctx)
 	return dsi_ctx.accum_err;
 }
 
-static int nt35521s_ebbg_off(struct nt35521s_ebbg *ctx)
+static int nt35521s_ebbg_off(struct drm_panel *panel)
 {
+	struct nt35521s_ebbg *ctx = to_nt35521s_ebbg(panel);
 	struct mipi_dsi_multi_context dsi_ctx = { .dsi = ctx->dsi };
 
 	ctx->dsi->mode_flags &= ~MIPI_DSI_MODE_LPM;
@@ -96,45 +104,42 @@ static int nt35521s_ebbg_off(struct nt35521s_ebbg *ctx)
 	return dsi_ctx.accum_err;
 }
 
+/* Order, pauses and status from the vendor's device tree */
+static const struct msm89x7_panel_desc nt35521s_ebbg_desc = {
+	.supplies = nt35521s_ebbg_supplies,
+	.num_supplies = ARRAY_SIZE(nt35521s_ebbg_supplies),
+	.on_ms = { 0, 0, 0, 10 },
+	.off_ms = { 0, 0, 3, 1 },
+	.init_us = 50000,
+	.status = {
+		{ .reg = 0x0a, .len = 1, .num = 1, .want = { 0x9c } },
+	},
+	.num_status = 1,
+	.status_lpm = true,
+	.max_errors = 1,
+	.reset = nt35521s_ebbg_reset,
+	.on = nt35521s_ebbg_on,
+	.off = nt35521s_ebbg_off,
+};
+
 static int nt35521s_ebbg_prepare(struct drm_panel *panel)
 {
-	struct nt35521s_ebbg *ctx = to_nt35521s_ebbg(panel);
-	struct device *dev = &ctx->dsi->dev;
-	int ret;
+	return msm89x7_panel_prepare(&to_nt35521s_ebbg(panel)->common);
+}
 
-	ret = regulator_bulk_enable(ARRAY_SIZE(nt35521s_ebbg_supplies), ctx->supplies);
-	if (ret < 0) {
-		dev_err(dev, "Failed to enable regulators: %d\n", ret);
-		return ret;
-	}
+static int nt35521s_ebbg_enable(struct drm_panel *panel)
+{
+	return msm89x7_panel_enable(&to_nt35521s_ebbg(panel)->common);
+}
 
-	nt35521s_ebbg_reset(ctx);
-
-	ret = nt35521s_ebbg_on(ctx);
-	if (ret < 0) {
-		dev_err(dev, "Failed to initialize panel: %d\n", ret);
-		gpiod_set_value_cansleep(ctx->reset_gpio, 1);
-		regulator_bulk_disable(ARRAY_SIZE(nt35521s_ebbg_supplies), ctx->supplies);
-		return ret;
-	}
-
-	return 0;
+static int nt35521s_ebbg_disable(struct drm_panel *panel)
+{
+	return msm89x7_panel_disable(&to_nt35521s_ebbg(panel)->common);
 }
 
 static int nt35521s_ebbg_unprepare(struct drm_panel *panel)
 {
-	struct nt35521s_ebbg *ctx = to_nt35521s_ebbg(panel);
-	struct device *dev = &ctx->dsi->dev;
-	int ret;
-
-	ret = nt35521s_ebbg_off(ctx);
-	if (ret < 0)
-		dev_err(dev, "Failed to un-initialize panel: %d\n", ret);
-
-	gpiod_set_value_cansleep(ctx->reset_gpio, 1);
-	regulator_bulk_disable(ARRAY_SIZE(nt35521s_ebbg_supplies), ctx->supplies);
-
-	return 0;
+	return msm89x7_panel_unprepare(&to_nt35521s_ebbg(panel)->common);
 }
 
 static const struct drm_display_mode nt35521s_ebbg_mode = {
@@ -155,11 +160,15 @@ static const struct drm_display_mode nt35521s_ebbg_mode = {
 static int nt35521s_ebbg_get_modes(struct drm_panel *panel,
 				   struct drm_connector *connector)
 {
+	to_nt35521s_ebbg(panel)->common.connector = connector;
+
 	return drm_connector_helper_get_modes_fixed(connector, &nt35521s_ebbg_mode);
 }
 
 static const struct drm_panel_funcs nt35521s_ebbg_panel_funcs = {
 	.prepare = nt35521s_ebbg_prepare,
+	.enable = nt35521s_ebbg_enable,
+	.disable = nt35521s_ebbg_disable,
 	.unprepare = nt35521s_ebbg_unprepare,
 	.get_modes = nt35521s_ebbg_get_modes,
 };
@@ -176,13 +185,6 @@ static int nt35521s_ebbg_probe(struct mipi_dsi_device *dsi)
 	if (IS_ERR(ctx))
 		return PTR_ERR(ctx);
 
-	ret = devm_regulator_bulk_get_const(dev,
-					    ARRAY_SIZE(nt35521s_ebbg_supplies),
-					    nt35521s_ebbg_supplies,
-					    &ctx->supplies);
-	if (ret < 0)
-		return ret;
-
 	ctx->reset_gpio = devm_gpiod_get(dev, "reset", GPIOD_OUT_HIGH);
 	if (IS_ERR(ctx->reset_gpio))
 		return dev_err_probe(dev, PTR_ERR(ctx->reset_gpio),
@@ -190,6 +192,11 @@ static int nt35521s_ebbg_probe(struct mipi_dsi_device *dsi)
 
 	ctx->dsi = dsi;
 	mipi_dsi_set_drvdata(dsi, ctx);
+
+	ret = msm89x7_panel_init(&ctx->common, &nt35521s_ebbg_desc, &ctx->panel, dsi,
+				 ctx->reset_gpio);
+	if (ret)
+		return ret;
 
 	dsi->lanes = 3;
 	dsi->format = MIPI_DSI_FMT_RGB888;

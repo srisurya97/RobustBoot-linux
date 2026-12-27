@@ -17,18 +17,20 @@
 #include <drm/drm_panel.h>
 #include <drm/drm_probe_helper.h>
 
+#include "msm89x7-panel.h"
+
 struct tm_otm1901a {
 	struct drm_panel panel;
 	struct mipi_dsi_device *dsi;
-	struct regulator_bulk_data *supplies;
+	struct msm89x7_panel common;
 	struct gpio_desc *reset_gpio;
 	struct gpio_desc *backlight_gpio;
 };
 
 static const struct regulator_bulk_data tm_otm1901a_supplies[] = {
 	{ .supply = "vddio" },
-	{ .supply = "avee" },
 	{ .supply = "avdd" },
+	{ .supply = "avee" },
 };
 
 static inline struct tm_otm1901a *to_tm_otm1901a(struct drm_panel *panel)
@@ -36,8 +38,10 @@ static inline struct tm_otm1901a *to_tm_otm1901a(struct drm_panel *panel)
 	return container_of_const(panel, struct tm_otm1901a, panel);
 }
 
-static void tm_otm1901a_reset(struct tm_otm1901a *ctx)
+static void tm_otm1901a_reset(struct drm_panel *panel)
 {
+	struct tm_otm1901a *ctx = to_tm_otm1901a(panel);
+
 	gpiod_set_value_cansleep(ctx->reset_gpio, 0);
 	usleep_range(10000, 11000);
 	gpiod_set_value_cansleep(ctx->reset_gpio, 1);
@@ -46,8 +50,9 @@ static void tm_otm1901a_reset(struct tm_otm1901a *ctx)
 	msleep(20);
 }
 
-static int tm_otm1901a_on(struct tm_otm1901a *ctx)
+static int tm_otm1901a_on(struct drm_panel *panel)
 {
+	struct tm_otm1901a *ctx = to_tm_otm1901a(panel);
 	struct mipi_dsi_multi_context dsi_ctx = { .dsi = ctx->dsi };
 
 	mipi_dsi_dcs_write_seq_multi(&dsi_ctx, 0x00, 0x00);
@@ -86,8 +91,9 @@ static int tm_otm1901a_on(struct tm_otm1901a *ctx)
 	return dsi_ctx.accum_err;
 }
 
-static int tm_otm1901a_off(struct tm_otm1901a *ctx)
+static int tm_otm1901a_off(struct drm_panel *panel)
 {
+	struct tm_otm1901a *ctx = to_tm_otm1901a(panel);
 	struct mipi_dsi_multi_context dsi_ctx = { .dsi = ctx->dsi };
 
 	mipi_dsi_dcs_set_display_off_multi(&dsi_ctx);
@@ -98,45 +104,41 @@ static int tm_otm1901a_off(struct tm_otm1901a *ctx)
 	return dsi_ctx.accum_err;
 }
 
+/* Order, pauses and status from the vendor's device tree */
+static const struct msm89x7_panel_desc tm_otm1901a_desc = {
+	.supplies = tm_otm1901a_supplies,
+	.num_supplies = ARRAY_SIZE(tm_otm1901a_supplies),
+	.on_ms = { 0, 2, 12 },
+	.off_ms = { 0, 2, 15 },
+	.status = {
+		{ .reg = 0xac, .len = 1, .num = 1, .want = { 0x00 } },
+	},
+	.num_status = 1,
+	.status_lpm = true,
+	.max_errors = 3,
+	.reset = tm_otm1901a_reset,
+	.on = tm_otm1901a_on,
+	.off = tm_otm1901a_off,
+};
+
 static int tm_otm1901a_prepare(struct drm_panel *panel)
 {
-	struct tm_otm1901a *ctx = to_tm_otm1901a(panel);
-	struct device *dev = &ctx->dsi->dev;
-	int ret;
+	return msm89x7_panel_prepare(&to_tm_otm1901a(panel)->common);
+}
 
-	ret = regulator_bulk_enable(ARRAY_SIZE(tm_otm1901a_supplies), ctx->supplies);
-	if (ret < 0) {
-		dev_err(dev, "Failed to enable regulators: %d\n", ret);
-		return ret;
-	}
+static int tm_otm1901a_enable(struct drm_panel *panel)
+{
+	return msm89x7_panel_enable(&to_tm_otm1901a(panel)->common);
+}
 
-	tm_otm1901a_reset(ctx);
-
-	ret = tm_otm1901a_on(ctx);
-	if (ret < 0) {
-		dev_err(dev, "Failed to initialize panel: %d\n", ret);
-		gpiod_set_value_cansleep(ctx->reset_gpio, 1);
-		regulator_bulk_disable(ARRAY_SIZE(tm_otm1901a_supplies), ctx->supplies);
-		return ret;
-	}
-
-	return 0;
+static int tm_otm1901a_disable(struct drm_panel *panel)
+{
+	return msm89x7_panel_disable(&to_tm_otm1901a(panel)->common);
 }
 
 static int tm_otm1901a_unprepare(struct drm_panel *panel)
 {
-	struct tm_otm1901a *ctx = to_tm_otm1901a(panel);
-	struct device *dev = &ctx->dsi->dev;
-	int ret;
-
-	ret = tm_otm1901a_off(ctx);
-	if (ret < 0)
-		dev_err(dev, "Failed to un-initialize panel: %d\n", ret);
-
-	gpiod_set_value_cansleep(ctx->reset_gpio, 1);
-	regulator_bulk_disable(ARRAY_SIZE(tm_otm1901a_supplies), ctx->supplies);
-
-	return 0;
+	return msm89x7_panel_unprepare(&to_tm_otm1901a(panel)->common);
 }
 
 static const struct drm_display_mode tm_otm1901a_mode = {
@@ -157,11 +159,15 @@ static const struct drm_display_mode tm_otm1901a_mode = {
 static int tm_otm1901a_get_modes(struct drm_panel *panel,
 				 struct drm_connector *connector)
 {
+	to_tm_otm1901a(panel)->common.connector = connector;
+
 	return drm_connector_helper_get_modes_fixed(connector, &tm_otm1901a_mode);
 }
 
 static const struct drm_panel_funcs tm_otm1901a_panel_funcs = {
 	.prepare = tm_otm1901a_prepare,
+	.enable = tm_otm1901a_enable,
+	.disable = tm_otm1901a_disable,
 	.unprepare = tm_otm1901a_unprepare,
 	.get_modes = tm_otm1901a_get_modes,
 };
@@ -216,13 +222,6 @@ static int tm_otm1901a_probe(struct mipi_dsi_device *dsi)
 	if (IS_ERR(ctx))
 		return PTR_ERR(ctx);
 
-	ret = devm_regulator_bulk_get_const(dev,
-					    ARRAY_SIZE(tm_otm1901a_supplies),
-					    tm_otm1901a_supplies,
-					    &ctx->supplies);
-	if (ret < 0)
-		return ret;
-
 	ctx->reset_gpio = devm_gpiod_get(dev, "reset", GPIOD_OUT_HIGH);
 	if (IS_ERR(ctx->reset_gpio))
 		return dev_err_probe(dev, PTR_ERR(ctx->reset_gpio),
@@ -235,6 +234,11 @@ static int tm_otm1901a_probe(struct mipi_dsi_device *dsi)
 
 	ctx->dsi = dsi;
 	mipi_dsi_set_drvdata(dsi, ctx);
+
+	ret = msm89x7_panel_init(&ctx->common, &tm_otm1901a_desc, &ctx->panel, dsi,
+				 ctx->reset_gpio);
+	if (ret)
+		return ret;
 
 	dsi->lanes = 4;
 	dsi->format = MIPI_DSI_FMT_RGB888;

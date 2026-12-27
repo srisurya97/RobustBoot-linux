@@ -16,18 +16,20 @@
 #include <drm/drm_panel.h>
 #include <drm/drm_probe_helper.h>
 
+#include "msm89x7-panel.h"
+
 struct ili9881c_ebbgdjn {
 	struct drm_panel panel;
 	struct mipi_dsi_device *dsi;
-	struct regulator_bulk_data *supplies;
+	struct msm89x7_panel common;
 	struct gpio_desc *reset_gpio;
 };
 
 static const struct regulator_bulk_data ili9881c_ebbgdjn_supplies[] = {
 	{ .supply = "vdd" },
 	{ .supply = "vddio" },
-	{ .supply = "vsn" },
 	{ .supply = "vsp" },
+	{ .supply = "vsn" },
 };
 
 static inline
@@ -36,8 +38,10 @@ struct ili9881c_ebbgdjn *to_ili9881c_ebbgdjn(struct drm_panel *panel)
 	return container_of_const(panel, struct ili9881c_ebbgdjn, panel);
 }
 
-static void ili9881c_ebbgdjn_reset(struct ili9881c_ebbgdjn *ctx)
+static void ili9881c_ebbgdjn_reset(struct drm_panel *panel)
 {
+	struct ili9881c_ebbgdjn *ctx = to_ili9881c_ebbgdjn(panel);
+
 	gpiod_set_value_cansleep(ctx->reset_gpio, 0);
 	usleep_range(5000, 6000);
 	gpiod_set_value_cansleep(ctx->reset_gpio, 1);
@@ -46,8 +50,9 @@ static void ili9881c_ebbgdjn_reset(struct ili9881c_ebbgdjn *ctx)
 	msleep(80);
 }
 
-static int ili9881c_ebbgdjn_on(struct ili9881c_ebbgdjn *ctx)
+static int ili9881c_ebbgdjn_on(struct drm_panel *panel)
 {
+	struct ili9881c_ebbgdjn *ctx = to_ili9881c_ebbgdjn(panel);
 	struct mipi_dsi_multi_context dsi_ctx = { .dsi = ctx->dsi };
 
 	mipi_dsi_dcs_write_seq_multi(&dsi_ctx, 0xff, 0x98, 0x81, 0x00, 0xff);
@@ -86,8 +91,9 @@ static int ili9881c_ebbgdjn_on(struct ili9881c_ebbgdjn *ctx)
 	return dsi_ctx.accum_err;
 }
 
-static int ili9881c_ebbgdjn_off(struct ili9881c_ebbgdjn *ctx)
+static int ili9881c_ebbgdjn_off(struct drm_panel *panel)
 {
+	struct ili9881c_ebbgdjn *ctx = to_ili9881c_ebbgdjn(panel);
 	struct mipi_dsi_multi_context dsi_ctx = { .dsi = ctx->dsi };
 
 	mipi_dsi_dcs_write_seq_multi(&dsi_ctx, 0xff, 0x98, 0x81, 0x00);
@@ -100,45 +106,42 @@ static int ili9881c_ebbgdjn_off(struct ili9881c_ebbgdjn *ctx)
 	return dsi_ctx.accum_err;
 }
 
+/* Order, pauses and status from the vendor's device tree */
+static const struct msm89x7_panel_desc ili9881c_ebbgdjn_desc = {
+	.supplies = ili9881c_ebbgdjn_supplies,
+	.num_supplies = ARRAY_SIZE(ili9881c_ebbgdjn_supplies),
+	.on_ms = { 0, 0, 5, 5 },
+	.off_ms = { 0, 0, 0, 1 },
+	.init_us = 20000,
+	.status = {
+		{ .reg = 0x0a, .len = 1, .num = 1, .want = { 0x9c } },
+		{ .reg = 0x0d, .len = 1, .num = 1, .want = { 0x00 } },
+	},
+	.num_status = 2,
+	.max_errors = 1,
+	.reset = ili9881c_ebbgdjn_reset,
+	.on = ili9881c_ebbgdjn_on,
+	.off = ili9881c_ebbgdjn_off,
+};
+
 static int ili9881c_ebbgdjn_prepare(struct drm_panel *panel)
 {
-	struct ili9881c_ebbgdjn *ctx = to_ili9881c_ebbgdjn(panel);
-	struct device *dev = &ctx->dsi->dev;
-	int ret;
+	return msm89x7_panel_prepare(&to_ili9881c_ebbgdjn(panel)->common);
+}
 
-	ret = regulator_bulk_enable(ARRAY_SIZE(ili9881c_ebbgdjn_supplies), ctx->supplies);
-	if (ret < 0) {
-		dev_err(dev, "Failed to enable regulators: %d\n", ret);
-		return ret;
-	}
+static int ili9881c_ebbgdjn_enable(struct drm_panel *panel)
+{
+	return msm89x7_panel_enable(&to_ili9881c_ebbgdjn(panel)->common);
+}
 
-	ili9881c_ebbgdjn_reset(ctx);
-
-	ret = ili9881c_ebbgdjn_on(ctx);
-	if (ret < 0) {
-		dev_err(dev, "Failed to initialize panel: %d\n", ret);
-		gpiod_set_value_cansleep(ctx->reset_gpio, 1);
-		regulator_bulk_disable(ARRAY_SIZE(ili9881c_ebbgdjn_supplies), ctx->supplies);
-		return ret;
-	}
-
-	return 0;
+static int ili9881c_ebbgdjn_disable(struct drm_panel *panel)
+{
+	return msm89x7_panel_disable(&to_ili9881c_ebbgdjn(panel)->common);
 }
 
 static int ili9881c_ebbgdjn_unprepare(struct drm_panel *panel)
 {
-	struct ili9881c_ebbgdjn *ctx = to_ili9881c_ebbgdjn(panel);
-	struct device *dev = &ctx->dsi->dev;
-	int ret;
-
-	ret = ili9881c_ebbgdjn_off(ctx);
-	if (ret < 0)
-		dev_err(dev, "Failed to un-initialize panel: %d\n", ret);
-
-	gpiod_set_value_cansleep(ctx->reset_gpio, 1);
-	regulator_bulk_disable(ARRAY_SIZE(ili9881c_ebbgdjn_supplies), ctx->supplies);
-
-	return 0;
+	return msm89x7_panel_unprepare(&to_ili9881c_ebbgdjn(panel)->common);
 }
 
 static const struct drm_display_mode ili9881c_ebbgdjn_mode = {
@@ -159,11 +162,15 @@ static const struct drm_display_mode ili9881c_ebbgdjn_mode = {
 static int ili9881c_ebbgdjn_get_modes(struct drm_panel *panel,
 				      struct drm_connector *connector)
 {
+	to_ili9881c_ebbgdjn(panel)->common.connector = connector;
+
 	return drm_connector_helper_get_modes_fixed(connector, &ili9881c_ebbgdjn_mode);
 }
 
 static const struct drm_panel_funcs ili9881c_ebbgdjn_panel_funcs = {
 	.prepare = ili9881c_ebbgdjn_prepare,
+	.enable = ili9881c_ebbgdjn_enable,
+	.disable = ili9881c_ebbgdjn_disable,
 	.unprepare = ili9881c_ebbgdjn_unprepare,
 	.get_modes = ili9881c_ebbgdjn_get_modes,
 };
@@ -180,13 +187,6 @@ static int ili9881c_ebbgdjn_probe(struct mipi_dsi_device *dsi)
 	if (IS_ERR(ctx))
 		return PTR_ERR(ctx);
 
-	ret = devm_regulator_bulk_get_const(dev,
-					    ARRAY_SIZE(ili9881c_ebbgdjn_supplies),
-					    ili9881c_ebbgdjn_supplies,
-					    &ctx->supplies);
-	if (ret < 0)
-		return ret;
-
 	ctx->reset_gpio = devm_gpiod_get(dev, "reset", GPIOD_OUT_HIGH);
 	if (IS_ERR(ctx->reset_gpio))
 		return dev_err_probe(dev, PTR_ERR(ctx->reset_gpio),
@@ -194,6 +194,11 @@ static int ili9881c_ebbgdjn_probe(struct mipi_dsi_device *dsi)
 
 	ctx->dsi = dsi;
 	mipi_dsi_set_drvdata(dsi, ctx);
+
+	ret = msm89x7_panel_init(&ctx->common, &ili9881c_ebbgdjn_desc, &ctx->panel, dsi,
+				 ctx->reset_gpio);
+	if (ret)
+		return ret;
 
 	dsi->lanes = 4;
 	dsi->format = MIPI_DSI_FMT_RGB888;
