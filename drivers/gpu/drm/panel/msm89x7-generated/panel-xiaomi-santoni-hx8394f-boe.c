@@ -16,18 +16,20 @@
 #include <drm/drm_panel.h>
 #include <drm/drm_probe_helper.h>
 
+#include "msm89x7-panel.h"
+
 struct hx8394f_boe {
 	struct drm_panel panel;
 	struct mipi_dsi_device *dsi;
-	struct regulator_bulk_data *supplies;
+	struct msm89x7_panel common;
 	struct gpio_desc *reset_gpio;
 };
 
 static const struct regulator_bulk_data hx8394f_boe_supplies[] = {
 	{ .supply = "vdd" },
 	{ .supply = "vddio" },
-	{ .supply = "vsn" },
 	{ .supply = "vsp" },
+	{ .supply = "vsn" },
 };
 
 static inline struct hx8394f_boe *to_hx8394f_boe(struct drm_panel *panel)
@@ -35,8 +37,10 @@ static inline struct hx8394f_boe *to_hx8394f_boe(struct drm_panel *panel)
 	return container_of_const(panel, struct hx8394f_boe, panel);
 }
 
-static void hx8394f_boe_reset(struct hx8394f_boe *ctx)
+static void hx8394f_boe_reset(struct drm_panel *panel)
 {
+	struct hx8394f_boe *ctx = to_hx8394f_boe(panel);
+
 	gpiod_set_value_cansleep(ctx->reset_gpio, 0);
 	msleep(50);
 	gpiod_set_value_cansleep(ctx->reset_gpio, 1);
@@ -45,8 +49,9 @@ static void hx8394f_boe_reset(struct hx8394f_boe *ctx)
 	usleep_range(5000, 6000);
 }
 
-static int hx8394f_boe_on(struct hx8394f_boe *ctx)
+static int hx8394f_boe_on(struct drm_panel *panel)
 {
+	struct hx8394f_boe *ctx = to_hx8394f_boe(panel);
 	struct mipi_dsi_multi_context dsi_ctx = { .dsi = ctx->dsi };
 
 	ctx->dsi->mode_flags |= MIPI_DSI_MODE_LPM;
@@ -69,8 +74,9 @@ static int hx8394f_boe_on(struct hx8394f_boe *ctx)
 	return dsi_ctx.accum_err;
 }
 
-static int hx8394f_boe_off(struct hx8394f_boe *ctx)
+static int hx8394f_boe_off(struct drm_panel *panel)
 {
+	struct hx8394f_boe *ctx = to_hx8394f_boe(panel);
 	struct mipi_dsi_multi_context dsi_ctx = { .dsi = ctx->dsi };
 
 	ctx->dsi->mode_flags &= ~MIPI_DSI_MODE_LPM;
@@ -83,45 +89,42 @@ static int hx8394f_boe_off(struct hx8394f_boe *ctx)
 	return dsi_ctx.accum_err;
 }
 
+/* Order, pauses and status from the vendor's device tree */
+static const struct msm89x7_panel_desc hx8394f_boe_desc = {
+	.supplies = hx8394f_boe_supplies,
+	.num_supplies = ARRAY_SIZE(hx8394f_boe_supplies),
+	.on_ms = { 0, 0, 5, 5 },
+	.off_ms = { 0, 0, 0, 1 },
+	.init_us = 50000,
+	.status = {
+		{ .reg = 0xd9, .len = 4, .num = 1, .want = { 0x80 } },
+		{ .reg = 0x09, .len = 4, .num = 3, .want = { 0x80, 0x73, 0x04 } },
+	},
+	.num_status = 2,
+	.max_errors = 1,
+	.reset = hx8394f_boe_reset,
+	.on = hx8394f_boe_on,
+	.off = hx8394f_boe_off,
+};
+
 static int hx8394f_boe_prepare(struct drm_panel *panel)
 {
-	struct hx8394f_boe *ctx = to_hx8394f_boe(panel);
-	struct device *dev = &ctx->dsi->dev;
-	int ret;
+	return msm89x7_panel_prepare(&to_hx8394f_boe(panel)->common);
+}
 
-	ret = regulator_bulk_enable(ARRAY_SIZE(hx8394f_boe_supplies), ctx->supplies);
-	if (ret < 0) {
-		dev_err(dev, "Failed to enable regulators: %d\n", ret);
-		return ret;
-	}
+static int hx8394f_boe_enable(struct drm_panel *panel)
+{
+	return msm89x7_panel_enable(&to_hx8394f_boe(panel)->common);
+}
 
-	hx8394f_boe_reset(ctx);
-
-	ret = hx8394f_boe_on(ctx);
-	if (ret < 0) {
-		dev_err(dev, "Failed to initialize panel: %d\n", ret);
-		gpiod_set_value_cansleep(ctx->reset_gpio, 1);
-		regulator_bulk_disable(ARRAY_SIZE(hx8394f_boe_supplies), ctx->supplies);
-		return ret;
-	}
-
-	return 0;
+static int hx8394f_boe_disable(struct drm_panel *panel)
+{
+	return msm89x7_panel_disable(&to_hx8394f_boe(panel)->common);
 }
 
 static int hx8394f_boe_unprepare(struct drm_panel *panel)
 {
-	struct hx8394f_boe *ctx = to_hx8394f_boe(panel);
-	struct device *dev = &ctx->dsi->dev;
-	int ret;
-
-	ret = hx8394f_boe_off(ctx);
-	if (ret < 0)
-		dev_err(dev, "Failed to un-initialize panel: %d\n", ret);
-
-	gpiod_set_value_cansleep(ctx->reset_gpio, 1);
-	regulator_bulk_disable(ARRAY_SIZE(hx8394f_boe_supplies), ctx->supplies);
-
-	return 0;
+	return msm89x7_panel_unprepare(&to_hx8394f_boe(panel)->common);
 }
 
 static const struct drm_display_mode hx8394f_boe_mode = {
@@ -142,11 +145,15 @@ static const struct drm_display_mode hx8394f_boe_mode = {
 static int hx8394f_boe_get_modes(struct drm_panel *panel,
 				 struct drm_connector *connector)
 {
+	to_hx8394f_boe(panel)->common.connector = connector;
+
 	return drm_connector_helper_get_modes_fixed(connector, &hx8394f_boe_mode);
 }
 
 static const struct drm_panel_funcs hx8394f_boe_panel_funcs = {
 	.prepare = hx8394f_boe_prepare,
+	.enable = hx8394f_boe_enable,
+	.disable = hx8394f_boe_disable,
 	.unprepare = hx8394f_boe_unprepare,
 	.get_modes = hx8394f_boe_get_modes,
 };
@@ -163,13 +170,6 @@ static int hx8394f_boe_probe(struct mipi_dsi_device *dsi)
 	if (IS_ERR(ctx))
 		return PTR_ERR(ctx);
 
-	ret = devm_regulator_bulk_get_const(dev,
-					    ARRAY_SIZE(hx8394f_boe_supplies),
-					    hx8394f_boe_supplies,
-					    &ctx->supplies);
-	if (ret < 0)
-		return ret;
-
 	ctx->reset_gpio = devm_gpiod_get(dev, "reset", GPIOD_OUT_HIGH);
 	if (IS_ERR(ctx->reset_gpio))
 		return dev_err_probe(dev, PTR_ERR(ctx->reset_gpio),
@@ -177,6 +177,11 @@ static int hx8394f_boe_probe(struct mipi_dsi_device *dsi)
 
 	ctx->dsi = dsi;
 	mipi_dsi_set_drvdata(dsi, ctx);
+
+	ret = msm89x7_panel_init(&ctx->common, &hx8394f_boe_desc, &ctx->panel, dsi,
+				 ctx->reset_gpio);
+	if (ret)
+		return ret;
 
 	dsi->lanes = 4;
 	dsi->format = MIPI_DSI_FMT_RGB888;

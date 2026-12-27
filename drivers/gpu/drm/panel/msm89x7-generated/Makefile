@@ -1,3 +1,4 @@
+obj-$(CONFIG_DRM_PANEL_MSM89X7_COMMON) += msm89x7-panel.o
 obj-$(CONFIG_DRM_PANEL_LENOVO_TBX304X_JD9364_BOE) += panel-lenovo-tbx304x-jd9364-boe.o
 obj-$(CONFIG_DRM_PANEL_LENOVO_TBX304X_NT35521S_BOE) += panel-lenovo-tbx304x-nt35521s-boe.o
 obj-$(CONFIG_DRM_PANEL_LENOVO_TBX304X_NT35521S) += panel-lenovo-tbx304x-nt35521s.o

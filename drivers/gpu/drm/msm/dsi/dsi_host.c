@@ -904,6 +904,12 @@ static void dsi_ctrl_enable(struct msm_dsi_host *msm_host,
 		data |= DSI_EOT_PACKET_CTRL_TX_EOT_APPEND;
 	dsi_write(msm_host, REG_DSI_EOT_PACKET_CTRL, data);
 
+	/* As in the vendor's kernel: transfer timeout, and when the command FIFO is filled */
+	if (of_property_read_bool(msm_host->pdev->dev.of_node, "qcom,dsi-msm8937-setup")) {
+		dsi_write(msm_host, REG_DSI_HS_TIMER_CTRL, 0x3fd08);
+		dsi_write(msm_host, 0x4c /* DMA_FIFO_CTRL */, 0x30);
+	}
+
 	/* allow only ack-err-status to generate interrupt */
 	dsi_write(msm_host, REG_DSI_ERR_INT_MASK0, 0x13ff3fe0);
 

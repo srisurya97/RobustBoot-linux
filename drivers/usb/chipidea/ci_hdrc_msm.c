@@ -9,10 +9,14 @@
 #include <linux/reset.h>
 #include <linux/mfd/syscon.h>
 #include <linux/regmap.h>
+#include <linux/interconnect.h>
 #include <linux/io.h>
+#include <linux/pm_domain.h>
 #include <linux/reset-controller.h>
 #include <linux/extcon.h>
 #include <linux/of.h>
+
+#include <dt-bindings/power/qcom-rpmpd.h>
 
 #include "ci.h"
 
@@ -33,7 +37,18 @@
 #define HS_PHY_DIG_CLAMP_N		BIT(16)
 #define HS_PHY_POR_ASSERT		BIT(0)
 
+/* The vendor's bus vote: 80 MB/s, and 100 MHz on the 4 bytes wide first bus */
+#define MSM8937_USB_AVG_BW		80000
+#define MSM8937_USB_PEAK_BW		400000
+
+/* Data fetched ahead of its use, for the device role */
+#define HS_APF_CTRL			0x0180
+#define APF_CTRL_EN			BIT(0)
+
 struct ci_hdrc_msm {
+	struct icc_path *icc;
+	bool streaming;
+	bool voted;
 	struct platform_device *ci;
 	struct clk *core_clk;
 	struct clk *iface_clk;
@@ -76,6 +91,40 @@ static const struct reset_control_ops ci_hdrc_msm_reset_ops = {
 	.reset = ci_hdrc_msm_por_reset,
 };
 
+/*
+ * In streaming mode a packet starts before all of it is in the FIFO. Memory that
+ * comes too late breaks it, and the computer drops the device: so as in the
+ * vendor's kernel this mode goes with bandwidth and the voltage for its clock.
+ * Only while the controller runs, that is with a cable in.
+ */
+static void ci_hdrc_msm_vote(struct device *dev, bool on)
+{
+	struct ci_hdrc_msm *msm_ci = dev_get_drvdata(dev);
+	int ret;
+
+	if (!msm_ci->streaming || msm_ci->voted == on)
+		return;
+	msm_ci->voted = on;
+
+	/* a suspended device's voltage would only be noted, not asked for */
+	if (on)
+		pm_runtime_get_sync(dev);
+
+	if (dev->pm_domain) {
+		ret = dev_pm_genpd_set_performance_state(dev, on ? RPM_SMD_LEVEL_NOM : 0);
+		if (ret)
+			dev_warn(dev, "voltage for USB: %d\n", ret);
+	}
+
+	ret = icc_set_bw(msm_ci->icc, on ? MSM8937_USB_AVG_BW : 0,
+			 on ? MSM8937_USB_PEAK_BW : 0);
+	if (ret)
+		dev_warn(dev, "bandwidth for USB: %d\n", ret);
+
+	if (!on)
+		pm_runtime_put(dev);
+}
+
 static int ci_hdrc_msm_notify_event(struct ci_hdrc *ci, unsigned event)
 {
 	struct device *dev = ci->dev->parent;
@@ -86,6 +135,7 @@ static int ci_hdrc_msm_notify_event(struct ci_hdrc *ci, unsigned event)
 	case CI_HDRC_CONTROLLER_RESET_EVENT:
 		dev_dbg(dev, "CI_HDRC_CONTROLLER_RESET_EVENT received\n");
 
+		ci_hdrc_msm_vote(dev, true);
 		hw_phymode_configure(ci);
 		if (msm_ci->secondary_phy) {
 			u32 val = readl_relaxed(msm_ci->base + HS_PHY_SEC_CTRL);
@@ -105,6 +155,16 @@ static int ci_hdrc_msm_notify_event(struct ci_hdrc *ci, unsigned event)
 
 		/* use AHB transactor, allow posted data writes */
 		hw_write_id_reg(ci, HS_PHY_AHB_MODE, 0xffffffff, 0x8);
+
+		if (msm_ci->streaming) {
+			u32 val = readl_relaxed(msm_ci->base + HS_APF_CTRL);
+
+			if (ci->role == CI_ROLE_HOST)
+				val &= ~APF_CTRL_EN;
+			else
+				val |= APF_CTRL_EN;
+			writel_relaxed(val, msm_ci->base + HS_APF_CTRL);
+		}
 
 		/* workaround for rx buffer collision issue */
 		hw_write_id_reg(ci, HS_PHY_GENCONFIG,
@@ -127,6 +187,7 @@ static int ci_hdrc_msm_notify_event(struct ci_hdrc *ci, unsigned event)
 		dev_dbg(dev, "CI_HDRC_CONTROLLER_STOPPED_EVENT received\n");
 		phy_power_off(ci->phy);
 		phy_exit(ci->phy);
+		ci_hdrc_msm_vote(dev, false);
 		break;
 	default:
 		dev_dbg(dev, "unknown ci_hdrc event\n");
@@ -191,7 +252,14 @@ static int ci_hdrc_msm_probe(struct platform_device *pdev)
 			  CI_HDRC_OVERRIDE_AHB_BURST |
 			  CI_HDRC_OVERRIDE_PHY_CONTROL;
 	/* Android has streaming on here; without it a stick reads a third slower */
-	if (of_device_is_compatible(pdev->dev.of_node, "qcom,msm8937-ci-hdrc"))
+	if (of_device_is_compatible(pdev->dev.of_node, "qcom,msm8937-ci-hdrc")) {
+		ci->icc = devm_of_icc_get(&pdev->dev, "usb-ddr");
+		if (IS_ERR(ci->icc))
+			return dev_err_probe(&pdev->dev, PTR_ERR(ci->icc), "no bus path\n");
+		/* a device tree without the path: slower, but safe */
+		ci->streaming = !!ci->icc;
+	}
+	if (ci->streaming)
 		ci->pdata.flags &= ~CI_HDRC_DISABLE_STREAMING;
 	ci->pdata.notify_event = ci_hdrc_msm_notify_event;
 
