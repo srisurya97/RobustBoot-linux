@@ -41,6 +41,8 @@ Linux's own, and in them ours: the list is in [ARCHITECTURE.md](../Documentation
 | `tools/testing/santoni/` | build the whole phone's kernel, a small system to try it |
 
 ## Documents
+Which one is for what: [Documentation/robustboot](../Documentation/robustboot/README.md).
+
 | I want to | Read |
 |---|---|
 | fetch, build, start, find a fault | [BRINGUP.md](../Documentation/robustboot/BRINGUP.md) |
