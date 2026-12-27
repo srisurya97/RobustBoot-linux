@@ -1,0 +1,61 @@
+RobustBoot-linux: what changed, version by version, newest first.
+Dates are year-month-day. Versions are RobustBoot's: each tag names the source of a released image.
+Every change by itself: git log. Linux's own changes are not listed here.
+
+
+Next version (not released), Linux 7.4
+--------------------------------------
+Display, for all phones with MSM8917, MSM8937 and MSM8940
+- The display link is set up as the vendor's kernel does: lanes, clock lane, timeouts, spread spectrum
+  (0.5 % down, 30 kHz), and all three start values of the display clock.
+Display, Xiaomi's 19 panels (santoni 3, ugg 3, land 3, prada 3, riva 4, rolex 3)
+- The vendor's link timing for each panel; supplies one after the other with the vendor's pauses, off in reverse.
+- The panel's status is read at its start, which is tried up to three times, and then every 5 seconds;
+  a panel that does not run any more is started again. rolex's HX8394F has no such check, as in the vendor's kernel.
+- Tried on santoni with the ILI9881C EBBG DJN panel. The others are built, not tried.
+  land, prada, riva, rolex: these values are used only once the phone's device tree has a display.
+Backlight (PMI8950, PMI8998)
+- Current and CABC of the device tree are used also when the bootloader left the light on: santoni 20 mA, was 15.
+santoni, ugg
+- The panel supplies' load, voltage and soft start as in the vendor's kernel.
+Others
+- The kernel for whole systems is called 7.4.0-RobustBoot-mainline, was 7.4.0-santoni+: its modules are in a
+  folder of that name.
+- pm8937.dtsi names the audio clocks it uses: land's device tree builds again.
+
+
+0.7 and 0.7.1 (2026-12-26 and 2026-12-27), the same kernel
+----------------------------------------------------------
+- Graphics unit: no yield after each submit when there is one ring.
+- santoni: both cameras the right way round, a smaller camera mode with the whole picture, a signal at each
+  frame's start; the amplifiers are on the right outputs (ugg too).
+- santoni's build script adds the device trees of santoni and ugg.
+
+
+0.6.3 (2026-12-26)
+------------------
+- A front page for this repository: what it is, the git flow, the configurations.
+- What only Android needs moved to the Android branches.
+
+
+0.6.2 (2026-12-25)
+------------------
+- ugg: the phone finds out which of two touch chips it has (Goodix or FocalTech), and uses that driver.
+- ugg: its three panels, by the bootloader's name.
+
+
+0.6 and 0.6.1 (2026-12-25), the same kernel
+-------------------------------------------
+- The panel is chosen by the bootloader's command line.
+- santoni: loudspeaker, vibration, both cameras, flash, light sensor, infrared, suspend.
+- Video decoder and encoder of MSM8937; cameras and video ask for memory bandwidth only while used.
+- Deep sleep: a cluster stays awake while its clock changes; the whole chip can go off in suspend.
+- Buses, supplies and clocks by need; the bootloader's picture names what it needs.
+- Faster USB; Wi-Fi's firmware is waited for on every start.
+
+
+0.5.9 (2026-12-24), the first with Linux 7.4
+--------------------------------------------
+- Linux 7.4, the work of msm89x7-mainline moved to it, and RobustBoot's changes:
+  device trees for RobustBoot, Android's metadata encryption (dm-default-key), the way to Android's Keymaster,
+  processor voltage and memory timing at full speed, the watchdog from the first second.
