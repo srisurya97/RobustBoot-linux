@@ -3,8 +3,8 @@ Dates are year-month-day. Versions are RobustBoot's: each tag names the source o
 Every change by itself: git log. Linux's own changes are not listed here.
 
 
-Next version (not released), Linux 7.4
---------------------------------------
+0.7.2 (2026-12-27), Linux 7.4
+-----------------------------
 Display, for all phones with MSM8917, MSM8937 and MSM8940
 - The display link is set up as the vendor's kernel does: lanes, clock lane, timeouts, spread spectrum
   (0.5 % down, 30 kHz), and all three start values of the display clock.
