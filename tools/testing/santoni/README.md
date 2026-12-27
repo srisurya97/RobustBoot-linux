@@ -1,6 +1,6 @@
 # Trying this kernel on a Xiaomi Redmi 4X (santoni)
 
-The whole phone's kernel and a small system to look at it with. Nothing is written to the phone.
+The whole phone's kernel and a small system to look at it with. Nothing is written to the phone. What works: [STATE.md](../../../Documentation/robustboot/STATE.md).
 
     tools/testing/santoni/build.sh ../out
     tools/testing/santoni/image.py ../out robustboot.img santoni.img santoni.minutes=5
