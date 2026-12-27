@@ -1070,6 +1070,25 @@ static int wled4_setup(struct wled *wled)
 	}
 
 	if (sink_cfg == sink_en) {
+		/* The light stays on, but with the current and dimming asked for */
+		for (i = 0; i < wled->cfg.num_strings; i++) {
+			addr = wled->sink_addr +
+				WLED4_SINK_REG_STR_FULL_SCALE_CURR(wled->cfg.enabled_strings[i]);
+			rc = regmap_update_bits(wled->regmap, addr,
+						WLED4_SINK_REG_STR_FULL_SCALE_CURR_MASK,
+						wled->cfg.string_i_limit);
+			if (rc < 0)
+				return rc;
+		}
+
+		rc = wled4_cabc_config(wled, wled->cfg.cabc);
+		if (rc < 0)
+			return rc;
+
+		rc = wled->wled_sync_toggle(wled);
+		if (rc < 0)
+			return rc;
+
 		rc = wled_auto_detection_at_init(wled);
 		return rc;
 	}
