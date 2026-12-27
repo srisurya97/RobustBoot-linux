@@ -436,6 +436,8 @@
 		pm8937_l6: l6 {
 			regulator-min-microvolt = <1800000>;
 			regulator-max-microvolt = <1800000>;
+			regulator-allow-set-load;
+			regulator-system-load = <100000>;
 		};
 
 		pm8937_l7: l7 {

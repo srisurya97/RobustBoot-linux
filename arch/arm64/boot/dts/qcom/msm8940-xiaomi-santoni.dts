@@ -331,7 +331,13 @@
 	status = "okay";
 };
 
+/*
+ * The 5.5 V pair: the vendor's driver sets only the soft start of supplies the
+ * bootloader left on, and keeps its pull-downs, discharge and current limits.
+ */
 &ibb {
+	qcom,discharge-resistor-kohms = <32>;
+	regulator-soft-start;
 	regulator-min-microvolt = <5500000>;
 	regulator-max-microvolt = <5500000>;
 };
@@ -341,6 +347,8 @@
 };
 
 &lab {
+	qcom,soft-start-us = <800>;
+	regulator-soft-start;
 	regulator-min-microvolt = <5500000>;
 	regulator-max-microvolt = <5500000>;
 };
@@ -540,6 +548,8 @@
 		pm8937_l6: l6 {
 			regulator-min-microvolt = <1800000>;
 			regulator-max-microvolt = <1800000>;
+			regulator-allow-set-load;
+			regulator-system-load = <100000>;
 		};
 
 		pm8937_l7: l7 {
@@ -595,8 +605,10 @@
 		};
 
 		pm8937_l17: l17 {
-			regulator-min-microvolt = <2800000>;
+			regulator-min-microvolt = <2850000>;
 			regulator-max-microvolt = <2900000>;
+			regulator-allow-set-load;
+			regulator-system-load = <100000>;
 		};
 
 		pm8937_l19: l19 {
