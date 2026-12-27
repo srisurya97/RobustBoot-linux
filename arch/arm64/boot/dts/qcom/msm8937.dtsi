@@ -2364,7 +2364,11 @@
 			clock-names = "iface",
 				      "core";
 			assigned-clocks = <&gcc GCC_USB_HS_SYSTEM_CLK>;
-			assigned-clock-rates = <80000000>;
+			assigned-clock-rates = <133333333>;
+			interconnects = <&pcnoc MAS_USB_HS1 RPM_ALWAYS_TAG
+					 &bimc SLV_EBI RPM_ALWAYS_TAG>;
+			interconnect-names = "usb-ddr";
+			power-domains = <&rpmpd RPMPD_VDDCX>;
 			resets = <&gcc GCC_USB_HS_BCR>;
 			reset-names = "core";
 			phy_type = "ulpi";

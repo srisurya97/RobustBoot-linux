@@ -18,6 +18,9 @@ Backlight (PMI8950, PMI8998)
 - Current and CABC of the device tree are used also when the bootloader left the light on: santoni 20 mA, was 15.
 santoni, ugg
 - The panel supplies' load, voltage and soft start as in the vendor's kernel.
+USB (MSM8937, MSM8940)
+- Streaming mode goes with what the vendor's kernel gives it: 133 MHz, reserved memory bandwidth, data fetched
+  ahead and the voltage for that clock, only while a cable is in.
 Others
 - The kernel for whole systems is called 7.4.0-RobustBoot-mainline, was 7.4.0-santoni+: its modules are in a
   folder of that name.
