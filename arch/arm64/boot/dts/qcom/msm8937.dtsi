@@ -1420,6 +1420,7 @@
 
 			mdss_dsi0: dsi@1a94000 {
 				compatible = "qcom,mdss-dsi-ctrl";
+				qcom,dsi-msm8937-setup;
 				reg = <0x01a94000 0x300>;
 				reg-names = "dsi_ctrl";
 
@@ -1508,6 +1509,7 @@
 
 			mdss_dsi1: dsi@1a96000 {
 				compatible = "qcom,mdss-dsi-ctrl";
+				qcom,dsi-msm8937-setup;
 				reg = <0x01a96000 0x300>;
 				reg-names = "dsi_ctrl";
 

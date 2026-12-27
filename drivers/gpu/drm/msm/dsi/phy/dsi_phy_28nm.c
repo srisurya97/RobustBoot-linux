@@ -6,6 +6,8 @@
 #include <dt-bindings/clock/qcom,dsi-phy-28nm.h>
 #include <linux/clk.h>
 #include <linux/clk-provider.h>
+#include <linux/delay.h>
+#include <linux/of.h>
 
 #include "dsi_phy.h"
 #include "dsi.xml.h"
@@ -39,6 +41,8 @@
 /* v2.0.0 28nm LP implementation */
 #define DSI_PHY_28NM_QUIRK_PHY_LP	BIT(0)
 #define DSI_PHY_28NM_QUIRK_PHY_8226	BIT(1)
+/* msm8917, msm8937, msm8940: set up as in the vendor's kernel */
+#define DSI_PHY_28NM_QUIRK_PHY_8937	BIT(2)
 
 #define LPFR_LUT_SIZE			10
 struct lpfr_cfg {
@@ -73,6 +77,9 @@ struct dsi_pll_28nm {
 	struct msm_dsi_phy *phy;
 
 	struct pll_28nm_cached_state cached_state;
+
+	/* with the spread spectrum on: the rate asked for, not the lowered one in the registers */
+	unsigned long ssc_rate;
 };
 
 #define to_pll_28nm(x)	container_of(x, struct dsi_pll_28nm, clk_hw)
@@ -112,6 +119,31 @@ static void pll_28nm_software_reset(struct dsi_pll_28nm *pll_28nm)
 }
 
 /*
+ * Spread spectrum as in the vendor's kernel (pll_28nm_ssc_param_calc(), values
+ * of msm8937-mdss-pll.dtsi): down to 0.5 % below the rate, 30000 times a second
+ */
+#define SSC_FREQ	30000
+#define SSC_PPM		5000
+
+static void dsi_pll_28nm_set_ssc(void __iomem *base, unsigned long rate)
+{
+	u32 kdiv = DIV_ROUND_CLOSEST(VCO_REF_CLK_RATE, 1000000) - 1;
+	u32 steps = DIV_ROUND_CLOSEST(VCO_REF_CLK_RATE, SSC_FREQ * (kdiv + 1));
+	u32 spread = div_u64((u64)rate * SSC_PPM, 1000000);
+	u32 inc = div_u64((u64)spread << 16, VCO_REF_CLK_RATE * 2 * steps);
+	u32 low = rate - spread;
+	u32 seed = div_u64((u64)(low % (VCO_REF_CLK_RATE * 2)) << 16, VCO_REF_CLK_RATE * 2);
+
+	writel(low / (VCO_REF_CLK_RATE * 2) - 1, base + REG_DSI_28nm_PHY_PLL_SDM_CFG1);
+	writel(seed & 0xff, base + REG_DSI_28nm_PHY_PLL_SDM_CFG2);
+	writel(seed >> 8, base + REG_DSI_28nm_PHY_PLL_SDM_CFG3);
+	writel(kdiv, base + REG_DSI_28nm_PHY_PLL_SSC_CFG0);
+	writel(inc & 0xff, base + REG_DSI_28nm_PHY_PLL_SSC_CFG1);
+	writel((inc >> 8) & 0x3, base + REG_DSI_28nm_PHY_PLL_SSC_CFG2);
+	writel(steps, base + REG_DSI_28nm_PHY_PLL_SSC_CFG3);
+}
+
+/*
  * Clock Callbacks
  */
 static int dsi_pll_28nm_clk_set_rate(struct clk_hw *hw, unsigned long rate,
@@ -120,6 +152,7 @@ static int dsi_pll_28nm_clk_set_rate(struct clk_hw *hw, unsigned long rate,
 	struct dsi_pll_28nm *pll_28nm = to_pll_28nm(hw);
 	struct device *dev = &pll_28nm->phy->pdev->dev;
 	void __iomem *base = pll_28nm->phy->pll_base;
+	bool vendor = pll_28nm->phy->cfg->quirks & DSI_PHY_28NM_QUIRK_PHY_8937;
 	unsigned long div_fbx1000, gen_vco_clk;
 	u32 refclk_cfg, frac_n_mode, frac_n_value;
 	u32 sdm_cfg0, sdm_cfg1, sdm_cfg2, sdm_cfg3;
@@ -199,7 +232,7 @@ static int dsi_pll_28nm_clk_set_rate(struct clk_hw *hw, unsigned long rate,
 
 	writel(0x02, base + REG_DSI_28nm_PHY_PLL_CHGPUMP_CFG);
 	writel(0x2b, base + REG_DSI_28nm_PHY_PLL_CAL_CFG3);
-	writel(0x06, base + REG_DSI_28nm_PHY_PLL_CAL_CFG4);
+	writel(vendor ? 0x66 : 0x06, base + REG_DSI_28nm_PHY_PLL_CAL_CFG4);
 	writel(0x0d, base + REG_DSI_28nm_PHY_PLL_LKDET_CFG2);
 
 	writel(sdm_cfg1, base + REG_DSI_28nm_PHY_PLL_SDM_CFG1);
@@ -209,6 +242,11 @@ static int dsi_pll_28nm_clk_set_rate(struct clk_hw *hw, unsigned long rate,
 	       base + REG_DSI_28nm_PHY_PLL_SDM_CFG3);
 	writel(0, base + REG_DSI_28nm_PHY_PLL_SDM_CFG4);
 
+	/* the spread needs the fractional mode */
+	pll_28nm->ssc_rate = vendor && frac_n_mode ? rate : 0;
+	if (pll_28nm->ssc_rate)
+		dsi_pll_28nm_set_ssc(base, rate);
+
 	/* Add hardware recommended delay for correct PLL configuration */
 	if (pll_28nm->phy->cfg->quirks & DSI_PHY_28NM_QUIRK_PHY_LP)
 		udelay(1000);
@@ -217,7 +255,7 @@ static int dsi_pll_28nm_clk_set_rate(struct clk_hw *hw, unsigned long rate,
 
 	writel(refclk_cfg, base + REG_DSI_28nm_PHY_PLL_REFCLK_CFG);
 	writel(0x00, base + REG_DSI_28nm_PHY_PLL_PWRGEN_CFG);
-	writel(0x31, base + REG_DSI_28nm_PHY_PLL_VCOLPF_CFG);
+	writel(vendor ? 0x71 : 0x31, base + REG_DSI_28nm_PHY_PLL_VCOLPF_CFG);
 	writel(sdm_cfg0, base + REG_DSI_28nm_PHY_PLL_SDM_CFG0);
 	writel(0x12, base + REG_DSI_28nm_PHY_PLL_CAL_CFG0);
 	writel(0x30, base + REG_DSI_28nm_PHY_PLL_CAL_CFG6);
@@ -250,6 +288,9 @@ static unsigned long dsi_pll_28nm_clk_recalc_rate(struct clk_hw *hw,
 	unsigned long vco_rate;
 
 	VERB("parent_rate=%lu", parent_rate);
+
+	if (pll_28nm->ssc_rate)
+		return pll_28nm->ssc_rate;
 
 	/* Check to see if the ref clk doubler is enabled */
 	doubler = readl(base + REG_DSI_28nm_PHY_PLL_REFCLK_CFG) &
@@ -469,7 +510,10 @@ static int dsi_pll_28nm_vco_prepare_lp(struct clk_hw *hw)
 	struct dsi_pll_28nm *pll_28nm = to_pll_28nm(hw);
 	struct device *dev = &pll_28nm->phy->pdev->dev;
 	void __iomem *base = pll_28nm->phy->pll_base;
-	bool locked;
+	static const u8 cal[] = { 0x34, 0x14, 0x04 };
+	bool vendor = pll_28nm->phy->cfg->quirks & DSI_PHY_28NM_QUIRK_PHY_8937;
+	int i, tries = vendor ? ARRAY_SIZE(cal) : 1;
+	bool locked = false;
 	u32 max_reads = 10, timeout_us = 50;
 	u32 val;
 
@@ -478,35 +522,38 @@ static int dsi_pll_28nm_vco_prepare_lp(struct clk_hw *hw)
 	if (unlikely(pll_28nm->phy->pll_on))
 		return 0;
 
-	pll_28nm_software_reset(pll_28nm);
+	/* As in the vendor's kernel: a chip of another factory may need another value */
+	for (i = 0; !locked && i < tries; i++) {
+		pll_28nm_software_reset(pll_28nm);
 
-	/*
-	 * PLL power up sequence.
-	 * Add necessary delays recommended by hardware.
-	 */
-	writel(0x34, base + REG_DSI_28nm_PHY_PLL_CAL_CFG1);
-	ndelay(500);
+		/*
+		 * PLL power up sequence.
+		 * Add necessary delays recommended by hardware.
+		 */
+		writel(cal[i], base + REG_DSI_28nm_PHY_PLL_CAL_CFG1);
+		ndelay(500);
 
-	val = DSI_28nm_PHY_PLL_GLB_CFG_PLL_PWRDN_B;
-	writel(val, base + REG_DSI_28nm_PHY_PLL_GLB_CFG);
-	ndelay(500);
+		val = DSI_28nm_PHY_PLL_GLB_CFG_PLL_PWRDN_B;
+		writel(val, base + REG_DSI_28nm_PHY_PLL_GLB_CFG);
+		ndelay(500);
 
-	val |= DSI_28nm_PHY_PLL_GLB_CFG_PLL_PWRGEN_PWRDN_B;
-	writel(val, base + REG_DSI_28nm_PHY_PLL_GLB_CFG);
-	ndelay(500);
+		val |= DSI_28nm_PHY_PLL_GLB_CFG_PLL_PWRGEN_PWRDN_B;
+		writel(val, base + REG_DSI_28nm_PHY_PLL_GLB_CFG);
+		ndelay(500);
 
-	val |= DSI_28nm_PHY_PLL_GLB_CFG_PLL_LDO_PWRDN_B |
-		DSI_28nm_PHY_PLL_GLB_CFG_PLL_ENABLE;
-	writel(val, base + REG_DSI_28nm_PHY_PLL_GLB_CFG);
-	ndelay(500);
+		val |= DSI_28nm_PHY_PLL_GLB_CFG_PLL_LDO_PWRDN_B |
+			DSI_28nm_PHY_PLL_GLB_CFG_PLL_ENABLE;
+		writel(val, base + REG_DSI_28nm_PHY_PLL_GLB_CFG);
+		ndelay(500);
 
-	/* DSI PLL toggle lock detect setting */
-	writel(0x04, base + REG_DSI_28nm_PHY_PLL_LKDET_CFG2);
-	ndelay(500);
-	writel(0x05, base + REG_DSI_28nm_PHY_PLL_LKDET_CFG2);
-	udelay(512);
+		/* DSI PLL toggle lock detect setting */
+		writel(0x04, base + REG_DSI_28nm_PHY_PLL_LKDET_CFG2);
+		ndelay(500);
+		writel(0x05, base + REG_DSI_28nm_PHY_PLL_LKDET_CFG2);
+		udelay(512);
 
-	locked = pll_28nm_poll_for_ready(pll_28nm, max_reads, timeout_us);
+		locked = pll_28nm_poll_for_ready(pll_28nm, max_reads, timeout_us);
+	}
 
 	if (unlikely(!locked)) {
 		DRM_DEV_ERROR(dev, "DSI PLL lock failed\n");
@@ -715,6 +762,79 @@ static int dsi_pll_28nm_init(struct msm_dsi_phy *phy)
 	return 0;
 }
 
+/*
+ * D-PHY timing the vendor chose for a panel (qcom,mdss-dsi-panel-timings,
+ * -t-clk-post, -t-clk-pre), registers TIMING_CTRL_0 to 11. The calculated one
+ * is close, but not the same: the santoni EBBG panels want a longer hs_trail.
+ */
+static const struct dsi_28nm_panel_timing {
+	const char *panel;
+	u8 ctrl[12];
+	u8 clk_post, clk_pre;
+} dsi_28nm_panel_timings[] = {
+	{ "xiaomi,land-hx8394f-boe",
+	  { 0x8c, 0x1e, 0x14, 0x00, 0x46, 0x48, 0x1a, 0x22, 0x18, 0x03, 0x04, 0x00 }, 0x04, 0x1c },
+	{ "xiaomi,land-ili9881c-tianma",
+	  { 0x8b, 0x1c, 0x14, 0x00, 0x44, 0x46, 0x18, 0x20, 0x19, 0x03, 0x04, 0x00 }, 0x04, 0x1c },
+	{ "xiaomi,land-nt35521s-ebbg",
+	  { 0x98, 0x22, 0x16, 0x00, 0x4a, 0x4c, 0x1c, 0x26, 0x19, 0x03, 0x04, 0x00 }, 0x04, 0x1e },
+	{ "xiaomi,prada-hx8394f-boe",
+	  { 0x8b, 0x1e, 0x14, 0x00, 0x44, 0x4a, 0x18, 0x22, 0x19, 0x03, 0x04, 0x00 }, 0x04, 0x1c },
+	{ "xiaomi,prada-ili9881c-tianma",
+	  { 0x8b, 0x1e, 0x14, 0x00, 0x44, 0x4a, 0x18, 0x22, 0x19, 0x03, 0x04, 0x00 }, 0x04, 0x1c },
+	{ "xiaomi,prada-nt35521s-ctc",
+	  { 0x8c, 0x20, 0x14, 0x00, 0x46, 0x48, 0x1a, 0x22, 0x18, 0x03, 0x04, 0x00 }, 0x04, 0x1c },
+	{ "xiaomi,riva-hx8394f-boe",
+	  { 0x8c, 0x20, 0x14, 0x00, 0x46, 0x48, 0x1a, 0x22, 0x18, 0x03, 0x04, 0x00 }, 0x04, 0x1c },
+	{ "xiaomi,riva-ili9881c-ebbg",
+	  { 0x8b, 0x1e, 0x14, 0x00, 0x44, 0x48, 0x18, 0x22, 0x19, 0x03, 0x04, 0x00 }, 0x04, 0x1c },
+	{ "xiaomi,riva-ili9881c-ebbgdjn",
+	  { 0x8b, 0x1e, 0x14, 0x00, 0x44, 0x46, 0x18, 0x20, 0x19, 0x03, 0x04, 0x00 }, 0x04, 0x1c },
+	{ "xiaomi,riva-ili9881c-tianma",
+	  { 0x8b, 0x1e, 0x14, 0x00, 0x44, 0x48, 0x18, 0x22, 0x19, 0x03, 0x04, 0x00 }, 0x04, 0x1c },
+	{ "xiaomi,rolex-hx8394f-boe",
+	  { 0x8c, 0x20, 0x14, 0x00, 0x46, 0x48, 0x1a, 0x22, 0x18, 0x03, 0x04, 0x00 }, 0x04, 0x1c },
+	{ "xiaomi,rolex-ili9881c-ebbg",
+	  { 0x8b, 0x1e, 0x14, 0x00, 0x44, 0x48, 0x18, 0x22, 0x19, 0x03, 0x04, 0x00 }, 0x04, 0x1c },
+	{ "xiaomi,rolex-nt35521s-ebbg",
+	  { 0xcf, 0x32, 0x20, 0x00, 0x5e, 0x62, 0x26, 0x34, 0x29, 0x03, 0x04, 0x00 }, 0x03, 0x27 },
+	{ "xiaomi,santoni-hx8394f-boe",
+	  { 0x8c, 0x1e, 0x14, 0x00, 0x46, 0x48, 0x1a, 0x22, 0x18, 0x03, 0x04, 0x00 }, 0x04, 0x1c },
+	{ "xiaomi,santoni-ili9881c-ebbg",
+	  { 0x8b, 0x1e, 0x14, 0x00, 0x44, 0x48, 0x18, 0x30, 0x19, 0x03, 0x04, 0x00 }, 0x04, 0x1c },
+	{ "xiaomi,santoni-ili9881c-ebbgdjn",
+	  { 0x8b, 0x1e, 0x14, 0x00, 0x44, 0x48, 0x18, 0x30, 0x19, 0x03, 0x04, 0x00 }, 0x04, 0x1c },
+	{ "xiaomi,ugglite-ili9881c-sc",
+	  { 0x87, 0x1c, 0x12, 0x00, 0x42, 0x44, 0x18, 0x20, 0x17, 0x03, 0x04, 0x00 }, 0x04, 0x27 },
+	{ "xiaomi,ugglite-otm1901a-hx",
+	  { 0x6e, 0x18, 0x10, 0x00, 0x38, 0x3e, 0x12, 0x25, 0x1a, 0x03, 0x04, 0x00 }, 0x05, 0x25 },
+	{ "xiaomi,ugglite-otm1901a-tm",
+	  { 0x6e, 0x18, 0x10, 0x00, 0x38, 0x3e, 0x12, 0x25, 0x1a, 0x03, 0x04, 0x00 }, 0x05, 0x25 },
+};
+
+static bool dsi_28nm_dphy_set_panel_timing(struct msm_dsi_phy *phy)
+{
+	const struct dsi_28nm_panel_timing *t = dsi_28nm_panel_timings;
+	struct device_node *np;
+	int i, n;
+
+	for (n = 0; n < ARRAY_SIZE(dsi_28nm_panel_timings); n++, t++) {
+		np = of_find_compatible_node(NULL, NULL, t->panel);
+		if (!np)
+			continue;
+		of_node_put(np);
+
+		for (i = 0; i < ARRAY_SIZE(t->ctrl); i++)
+			writel(t->ctrl[i], phy->base + REG_DSI_28nm_PHY_TIMING_CTRL_0 + 4 * i);
+		phy->timing.shared_timings.clk_post = t->clk_post;
+		phy->timing.shared_timings.clk_pre = t->clk_pre;
+		phy->timing.shared_timings.clk_pre_inc_by_2 = false;
+		return true;
+	}
+
+	return false;
+}
+
 static void dsi_28nm_dphy_set_timing(struct msm_dsi_phy *phy,
 		struct msm_dsi_dphy_timing *timing)
 {
@@ -769,6 +889,8 @@ static void dsi_28nm_phy_regulator_enable_ldo(struct msm_dsi_phy *phy)
 
 	writel(0x0, base + REG_DSI_28nm_PHY_REGULATOR_CTRL_0);
 	writel(0, base + REG_DSI_28nm_PHY_REGULATOR_CAL_PWR_CFG);
+	/* the delay the hardware recommends, as in the vendor's kernel */
+	usleep_range(1000, 1100);
 	writel(0x7, base + REG_DSI_28nm_PHY_REGULATOR_CTRL_5);
 	writel(0, base + REG_DSI_28nm_PHY_REGULATOR_CTRL_3);
 	writel(0x1, base + REG_DSI_28nm_PHY_REGULATOR_CTRL_2);
@@ -794,10 +916,37 @@ static void dsi_28nm_phy_regulator_ctrl(struct msm_dsi_phy *phy, bool enable)
 		dsi_28nm_phy_regulator_enable_dcdc(phy);
 }
 
+/*
+ * The rest of the PHY as the vendor's kernel sets it up on MSM8937 and MSM8940
+ * (mdss_dsi_28nm_phy_config() with the values of msm8937-mdss.dtsi)
+ */
+static void dsi_28nm_phy_msm8937_setup(struct msm_dsi_phy *phy)
+{
+	static const u8 lnck[] = { 0x00, 0x40, 0x00, 0x00, 0x00, 0x00, 0x00, 0x01, 0xff };
+	static const u8 bist[] = { 0x00, 0x00, 0xb1, 0xff, 0x00, 0x00 };
+	void __iomem *base = phy->base;
+	int i;
+
+	for (i = 0; i < 4; i++) {
+		writel(0x01, base + REG_DSI_28nm_PHY_LN_CFG_0(i));
+		writel(0xc0, base + REG_DSI_28nm_PHY_LN_CFG_1(i));
+		writel(0x05 * i, base + REG_DSI_28nm_PHY_LN_CFG_4(i));
+	}
+	for (i = 0; i < ARRAY_SIZE(lnck); i++)
+		writel(lnck[i], base + REG_DSI_28nm_PHY_LNCK_CFG_0 + 4 * i);
+	writel(0x0a, base + REG_DSI_28nm_PHY_CTRL_4);
+	/* bandgap and lanes on only now, over a configured PHY */
+	wmb();
+	writel(0x5f, base + REG_DSI_28nm_PHY_CTRL_0);
+	for (i = 0; i < ARRAY_SIZE(bist); i++)
+		writel(bist[i], base + REG_DSI_28nm_PHY_BIST_CTRL_0 + 4 * i);
+}
+
 static int dsi_28nm_phy_enable(struct msm_dsi_phy *phy,
 				struct msm_dsi_phy_clk_request *clk_req)
 {
 	struct msm_dsi_dphy_timing *timing = &phy->timing;
+	bool vendor = phy->cfg->quirks & DSI_PHY_28NM_QUIRK_PHY_8937;
 	int i;
 	void __iomem *base = phy->base;
 	u32 val;
@@ -814,11 +963,15 @@ static int dsi_28nm_phy_enable(struct msm_dsi_phy *phy,
 	writel(0xff, base + REG_DSI_28nm_PHY_STRENGTH_0);
 
 	dsi_28nm_phy_regulator_ctrl(phy, true);
+	if (vendor)
+		writel(0x5b, base + REG_DSI_28nm_PHY_CTRL_0);
 
-	dsi_28nm_dphy_set_timing(phy, timing);
+	if (!dsi_28nm_dphy_set_panel_timing(phy))
+		dsi_28nm_dphy_set_timing(phy, timing);
 
 	writel(0x00, base + REG_DSI_28nm_PHY_CTRL_1);
-	writel(0x5f, base + REG_DSI_28nm_PHY_CTRL_0);
+	if (!vendor)
+		writel(0x5f, base + REG_DSI_28nm_PHY_CTRL_0);
 
 	writel(0x6, base + REG_DSI_28nm_PHY_STRENGTH_1);
 
@@ -839,7 +992,10 @@ static int dsi_28nm_phy_enable(struct msm_dsi_phy *phy,
 	writel(0x1, base + REG_DSI_28nm_PHY_LNCK_TEST_STR0);
 	writel(0xbb, base + REG_DSI_28nm_PHY_LNCK_TEST_STR1);
 
-	writel(0x5f, base + REG_DSI_28nm_PHY_CTRL_0);
+	if (vendor)
+		dsi_28nm_phy_msm8937_setup(phy);
+	else
+		writel(0x5f, base + REG_DSI_28nm_PHY_CTRL_0);
 
 	val = readl(base + REG_DSI_28nm_PHY_GLBL_TEST_CTRL);
 	if (phy->id == DSI_1 && phy->usecase == MSM_DSI_PHY_SLAVE)
@@ -952,5 +1108,5 @@ const struct msm_dsi_phy_cfg dsi_phy_28nm_8937_cfgs = {
 	.max_pll_rate = VCO_MAX_RATE,
 	.io_start = { 0x1a94400, 0x1a96400 },
 	.num_dsi_phy = 2,
-	.quirks = DSI_PHY_28NM_QUIRK_PHY_LP,
+	.quirks = DSI_PHY_28NM_QUIRK_PHY_LP | DSI_PHY_28NM_QUIRK_PHY_8937,
 };
