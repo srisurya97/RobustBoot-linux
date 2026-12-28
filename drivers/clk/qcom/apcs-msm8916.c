@@ -245,10 +245,13 @@ static void qcom_apcs_msm8916_clk_remove(struct platform_device *pdev)
 }
 
 /*
- * kexec: the cluster goes back to what the bootloader left: the crystal, or
- * GPLL0 with its divider. Not to a PLL: that is not at its old speed. The
+ * kexec: the cluster goes back to GPLL0, with the bootloader's divider if that
+ * used GPLL0 too, else at 400 MHz. Not to a PLL: that is not at its old speed. The
  * downstream 3.18 kernels reprogram the A53 PLLs while they start, and the phone
- * stops dead when a cluster still runs on one. cpufreq is suspended by now.
+ * stops dead when a cluster still runs on one. And not to the crystal, where the
+ * first bootloader leaves one cluster: a mainline kernel does not know that source
+ * ("Can't find parent with src 0"), gets no cpufreq for the cluster, and its four
+ * CPUs stay at 19.2 MHz. cpufreq is suspended by now.
  */
 static void qcom_apcs_msm8916_clk_shutdown(struct platform_device *pdev)
 {
@@ -262,7 +265,7 @@ static void qcom_apcs_msm8916_clk_shutdown(struct platform_device *pdev)
 	cfg = a53cc_boot_cfg(pdev->dev.parent->of_node, cfg);
 	src = (cfg >> a53cc->src_shift) & (BIT(a53cc->src_width) - 1);
 	div = (cfg >> a53cc->hid_shift) & (BIT(a53cc->hid_width) - 1);
-	if (src != 0 && src != 4) {
+	if (src != 4) {
 		src = 4;
 		div = 3;
 	}
