@@ -5,6 +5,7 @@
 #include <linux/err.h>
 #include <linux/init.h>
 #include <linux/kernel.h>
+#include <linux/kexec.h>
 #include <linux/module.h>
 #include <linux/mutex.h>
 #include <linux/pm_domain.h>
@@ -1181,6 +1182,36 @@ static void rpmpd_sync_state(struct device *dev)
 	mutex_unlock(&rpmpd_lock);
 }
 
+/*
+ * kexec: this kernel's requests outlive it, and the next system may not make
+ * any for a domain it knows nothing of. As at a start, before anybody has
+ * asked: on, and at the highest level.
+ */
+static void rpmpd_shutdown(struct platform_device *pdev)
+{
+	const struct rpmpd_desc *desc = of_device_get_match_data(&pdev->dev);
+	unsigned int i;
+	int ret;
+
+	if (!kexec_in_progress || !desc)
+		return;
+
+	mutex_lock(&rpmpd_lock);
+	for (i = 0; i < desc->num_pds; i++) {
+		struct rpmpd *pd = desc->rpmpds[i];
+
+		if (!pd || (pd->key != KEY_LEVEL && pd->key != KEY_CORNER))
+			continue;
+		ret = rpmpd_send_corner(pd, QCOM_SMD_RPM_ACTIVE_STATE, pd->max_state);
+		if (!ret)
+			ret = rpmpd_send_corner(pd, QCOM_SMD_RPM_SLEEP_STATE, pd->max_state);
+		if (!ret)
+			ret = rpmpd_send_enable(pd, true);
+		dev_info(&pdev->dev, "%s handed over at %u (%d)\n", pd->pd.name, pd->max_state, ret);
+	}
+	mutex_unlock(&rpmpd_lock);
+}
+
 static struct platform_driver rpmpd_driver = {
 	.driver = {
 		.name = "qcom-rpmpd",
@@ -1189,6 +1220,7 @@ static struct platform_driver rpmpd_driver = {
 		.sync_state = rpmpd_sync_state,
 	},
 	.probe = rpmpd_probe,
+	.shutdown = rpmpd_shutdown,
 };
 
 static int __init rpmpd_init(void)
