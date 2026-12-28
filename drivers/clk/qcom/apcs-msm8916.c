@@ -93,6 +93,26 @@ static int a53cc_cpufreq_cb(struct notifier_block *nb, unsigned long event,
 	return NOTIFY_OK;
 }
 
+/*
+ * What the bootloader left in each cluster's configuration register, for the
+ * system started after this one (kexec): it gets the phone as it would from
+ * the bootloader. Filled before anything here is changed.
+ */
+static struct a53cc_boot {
+	struct device_node *np;
+	u32 cfg;
+} a53cc_boot[2];
+
+static u32 a53cc_boot_cfg(struct device_node *np, u32 now)
+{
+	int i;
+
+	for (i = 0; i < ARRAY_SIZE(a53cc_boot); i++)
+		if (np && a53cc_boot[i].np == np)
+			return a53cc_boot[i].cfg;
+	return now;
+}
+
 static atomic_t a53cc_users = ATOMIC_INIT(0);
 static struct notifier_block a53cc_cpufreq_nb = {
 	.notifier_call = a53cc_cpufreq_cb,
@@ -225,21 +245,29 @@ static void qcom_apcs_msm8916_clk_remove(struct platform_device *pdev)
 }
 
 /*
- * kexec: the cluster goes back to GPLL0, where the bootloader leaves it. The
+ * kexec: the cluster goes back to what the bootloader left: the crystal, or
+ * GPLL0 with its divider. Not to a PLL: that is not at its old speed. The
  * downstream 3.18 kernels reprogram the A53 PLLs while they start, and the phone
  * stops dead when a cluster still runs on one. cpufreq is suspended by now.
  */
 static void qcom_apcs_msm8916_clk_shutdown(struct platform_device *pdev)
 {
 	struct clk_regmap_mux_div *a53cc = platform_get_drvdata(pdev);
-	u32 cfg;
+	u32 cfg, src, div;
 
 	if (!kexec_in_progress || !a53cc)
 		return;
 	if (regmap_read(a53cc->clkr.regmap, a53cc->reg_offset + 0x4, &cfg))
 		return;
-	if (((cfg >> a53cc->src_shift) & (BIT(a53cc->src_width) - 1)) != 4)
-		mux_div_set_src_div(a53cc, 4, 3);
+	cfg = a53cc_boot_cfg(pdev->dev.parent->of_node, cfg);
+	src = (cfg >> a53cc->src_shift) & (BIT(a53cc->src_width) - 1);
+	div = (cfg >> a53cc->hid_shift) & (BIT(a53cc->hid_width) - 1);
+	if (src != 0 && src != 4) {
+		src = 4;
+		div = 3;
+	}
+	mux_div_set_src_div(a53cc, src, div);
+	dev_info(&pdev->dev, "handed over at source %u, divider %u\n", src, div);
 }
 
 static struct platform_driver qcom_apcs_msm8916_clk_driver = {
@@ -264,6 +292,7 @@ static int __init a53cc_early_safe_rate(void)
 	struct device_node *np;
 	void __iomem *base;
 	u32 cfg;
+	int n = 0;
 
 	for_each_compatible_node(np, NULL, "qcom,msm8939-apcs-kpss-global") {
 		if (!of_property_present(np, "#clock-cells"))
@@ -273,6 +302,11 @@ static int __init a53cc_early_safe_rate(void)
 			continue;
 
 		cfg = readl(base + 0x54);
+		if (n < ARRAY_SIZE(a53cc_boot)) {
+			a53cc_boot[n].np = of_node_get(np);
+			a53cc_boot[n++].cfg = cfg;
+			pr_info("%pOF: bootloader's setting %#x\n", np, cfg);
+		}
 		if (!(cfg & GENMASK(10, 8))) {
 			cfg &= ~(GENMASK(10, 8) | GENMASK(4, 0));
 			writel(cfg | (4 << 8) | 3, base + 0x54);

@@ -17,6 +17,7 @@ State: 2026-12-27, tag `v0.7.2-mainline-7.4`. A finished point is deleted here a
 - [ ] Sound: 24-bit samples are played 47 dB too low. Systems use 16-bit ones until it is repaired.
 
 ## Faults, cause not known or not repaired
+- [ ] kexec: which of the clock, voltage and supply hand-overs of 0.7.3 are needed besides the graphics unit's; ugg.
 - [ ] USB drops off under load now and then, also with other kernels.
 - [ ] A kernel with the display's own driver hands a dark display to the next one started by kexec; an old kernel (4.19) then shows nothing.
 - [ ] The chip's deepest sleep is not reached after the modem was stopped.

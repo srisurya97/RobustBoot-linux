@@ -3,6 +3,16 @@ Dates are year-month-day. Versions are RobustBoot's: each tag names the source o
 Every change by itself: git log. Linux's own changes are not listed here.
 
 
+0.7.3 (not released yet), Linux 7.4
+-----------------------------------
+Starting another system (kexec), MSM8937 and MSM8940
+- The next system finds the phone as the bootloader leaves it: the graphics unit's power domain released, the processor
+  clusters on the bootloader's clocks, shared supplies at their highest level.
+- MSM8940 (santoni, ugg): the bootloader's processor voltage and memory timing are given back too.
+- With it LineageOS 24 on Linux 7.1.3 starts on santoni, 10 of 10; before, the phone hung with its first drawing.
+  Which of the changes besides the graphics unit's are needed was not tried one by one. Not tried on ugg.
+
+
 0.7.2 (2026-12-27), Linux 7.4
 -----------------------------
 Display, for all phones with MSM8917, MSM8937 and MSM8940
