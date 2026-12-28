@@ -20,10 +20,12 @@
  */
 
 #include <linux/io.h>
+#include <linux/kexec.h>
 #include <linux/module.h>
 #include <linux/nvmem-consumer.h>
 #include <linux/of.h>
 #include <linux/platform_device.h>
+#include <linux/regulator/consumer.h>
 #include <linux/regulator/driver.h>
 #include <linux/regulator/of_regulator.h>
 
@@ -74,6 +76,10 @@ struct apc {
 	const u32 *turbo;
 	unsigned int uv[LEVELS];	/* the chip's, less DROPOUT_UV */
 	unsigned int level;
+	struct regulator_dev *rdev;
+	int boot_uv;			/* the supply's, as the bootloader left it */
+	u32 boot_select, boot_init;	/* and what the memory timing follows */
+	u32 boot_acc[ACC_REGS];
 };
 
 static void apc_set_acc(struct apc *apc, unsigned int level)
@@ -179,6 +185,14 @@ static int apc_probe(struct platform_device *pdev)
 		return dev_err_probe(dev, ret, "cannot read the fuses\n");
 	apc_read_chip(apc, (u64)row36[1] << 32 | row36[0], row37_high, row67);
 
+	apc->boot_select = readl(apc->acc + ACC_SELECT);
+	apc->boot_init = readl(apc->acc + ACC_INIT);
+	for (int i = 0; i < ACC_REGS; i++)
+		apc->boot_acc[i] = readl(apc->acc + apc_acc_reg[i]);
+	dev_info(dev, "found timing %#x %#x %#x, select %#x, init %#x\n",
+		 readl(apc->acc + apc_acc_reg[0]), readl(apc->acc + apc_acc_reg[1]),
+		 readl(apc->acc + apc_acc_reg[2]), apc->boot_select, apc->boot_init);
+
 	/*
 	 * The bootloader leaves the nominal timing, or after a restart the last
 	 * kernel's, turbo perhaps. Anything else is not what this driver knows:
@@ -217,10 +231,42 @@ static int apc_probe(struct platform_device *pdev)
 	if (IS_ERR(rdev))
 		return dev_err_probe(dev, PTR_ERR(rdev), "cannot register\n");
 
+	apc->rdev = rdev;
+	apc->boot_uv = rdev->supply ? regulator_get_voltage(rdev->supply) : 0;
+	platform_set_drvdata(pdev, apc);
+	dev_info(dev, "the bootloader left %d uV\n", apc->boot_uv);
+
 	dev_info(dev, "nominal %u uV, turbo %u uV%s\n",
 		 apc->uv[NOMINAL] + DROPOUT_UV, apc->uv[TURBO] + DROPOUT_UV,
 		 apc->turbo == apc_acc_turbo_special ? ", special timing" : "");
 	return 0;
+}
+
+/*
+ * kexec: the next system gets the voltage the bootloader left. It may know
+ * nothing of voltages and run the CPUs faster than this kernel did. cpufreq is
+ * suspended by now, so the supply may be set from here. At turbo the voltage is
+ * higher already, and the speed may need it still.
+ */
+static void apc_shutdown(struct platform_device *pdev)
+{
+	struct apc *apc = platform_get_drvdata(pdev);
+	int ret = 0;
+
+	if (!kexec_in_progress || !apc)
+		return;
+	if (apc->boot_uv > 0 && apc->level == NOMINAL)
+		ret = regulator_set_voltage(apc->rdev->supply, apc->boot_uv,
+					    apc_reference_uv[TURBO]);
+	for (int i = 0; i < ACC_REGS; i++) {
+		writel_relaxed(apc->boot_acc[i], apc->acc + apc_acc_reg[i]);
+		mb();
+	}
+	writel(apc->boot_init, apc->acc + ACC_INIT);
+	writel(apc->boot_select, apc->acc + ACC_SELECT);
+	mb();
+	dev_info(&pdev->dev, "handed over at %d uV (%d)\n",
+		 regulator_get_voltage(apc->rdev->supply), ret);
 }
 
 static const struct of_device_id apc_of_match[] = {
@@ -236,6 +282,7 @@ static struct platform_driver apc_driver = {
 		.suppress_bind_attrs = true,	/* the CPUs run on it */
 	},
 	.probe = apc_probe,
+	.shutdown = apc_shutdown,
 };
 builtin_platform_driver(apc_driver);
 
