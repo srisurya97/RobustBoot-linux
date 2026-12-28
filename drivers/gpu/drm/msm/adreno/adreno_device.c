@@ -6,6 +6,8 @@
  * Copyright (c) 2014,2017 The Linux Foundation. All rights reserved.
  */
 
+#include <linux/kexec.h>
+#include <linux/pm_domain.h>
 #include "adreno_gpu.h"
 
 bool hang_debug = false;
@@ -293,6 +295,17 @@ static void adreno_remove(struct platform_device *pdev)
 static void adreno_shutdown(struct platform_device *pdev)
 {
 	WARN_ON_ONCE(adreno_system_suspend(&pdev->dev));
+
+	/*
+	 * kexec: the power domain is on since probe if nobody has opened the
+	 * GPU (runtime PM starts with that). The next system would find one
+	 * of the GPU's two domains on and the other off, and hang the phone
+	 * with its first drawing.
+	 */
+	if (kexec_in_progress) {
+		dev_pm_domain_detach(&pdev->dev, true);
+		dev_info(&pdev->dev, "power domain released\n");
+	}
 }
 
 static const struct of_device_id dt_match[] = {
