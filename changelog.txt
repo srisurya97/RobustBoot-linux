@@ -3,8 +3,16 @@ Dates are year-month-day. Versions are RobustBoot's: each tag names the source o
 Every change by itself: git log. Linux's own changes are not listed here.
 
 
-0.7.3 (not released yet), Linux 7.4
+0.7.4 (not released yet), Linux 7.4
 -----------------------------------
+Starting another system (kexec), MSM8937 and MSM8940
+- Both processor clusters are handed over on GPLL0. 0.7.3 gave one back on the crystal, as the first bootloader leaves it:
+  LineageOS 24 on Linux 7.1.3 then kept four of the eight CPUs at 19.2 MHz and was about three times slower. Now as fast as
+  when the phone's own bootloader starts it. Tried on santoni, not on ugg.
+
+
+0.7.3 (2026-12-28, tagged, never released: 0.7.4 takes its place), Linux 7.4
+----------------------------------------------------------------------------
 Starting another system (kexec), MSM8937 and MSM8940
 - The next system finds the phone as the bootloader leaves it: the graphics unit's power domain released, the processor
   clusters on the bootloader's clocks, shared supplies at their highest level.
