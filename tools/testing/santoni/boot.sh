@@ -12,6 +12,6 @@ fb || { echo "no fastboot"; exit 1; }
 fastboot -s "$P" boot "$I" || exit 1
 for _ in $(seq 60); do
     sleep 1; r=$(adb -s "$P" shell uname -r 2>/dev/null | tr -d '\r')
-    case $r in *-santoni*) adb -s "$P" shell touch /run/stay; echo "runs: $r"; exit 0 ;; esac
+    case $r in *-RobustBoot-mainline) adb -s "$P" shell touch /run/stay; echo "runs: $r"; exit 0 ;; esac
 done
 echo "no answer"; exit 1

@@ -8,7 +8,7 @@ State: 2026-12-27, tag `v0.7.2-mainline-7.4`. A finished point is deleted here a
 - [ ] ugg with the display's own driver; ugglite with anything. On both: an adapter with a USB stick, charging when cold and warm, the keys below the screen.
 
 ## Not tried yet
-- [ ] santoni's infrared LED: does a television hear it?
+- [ ] santoni's infrared LED sends without errors: does a television hear it?
 - [ ] A SIM card: signal, messages, calls, mobile data. Calls need a sound path.
 - [ ] A headset; connecting Bluetooth devices; charging from nearly empty; battery life.
 

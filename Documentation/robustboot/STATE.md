@@ -19,6 +19,7 @@ Linux 7.4 with this repository's drivers, tried on one phone up to 2026-12-27: w
 | battery | gauge and charging work; charging from nearly empty: not tried |
 | USB | device, and host with an adapter |
 | vibration, LEDs | work |
+| infrared LED | `/dev/lirc0`, sends without errors; not tried with a television |
 | fingerprint | needs a closed library |
 | processor | cores and clusters sleep deeply at rest (99 %); suspend 24 of 24, down to the chip's deepest state |
 | storage | eMMC about 200 MB/s, SD card up to what the card can |
