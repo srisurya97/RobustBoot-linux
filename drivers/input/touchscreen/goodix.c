@@ -1131,6 +1131,8 @@ static int goodix_i2c_test(struct i2c_client *client)
  */
 static int goodix_configure_dev(struct goodix_ts_data *ts)
 {
+	u32 keycodes[GOODIX_MAX_KEYS];
+	int num_keycodes;
 	int error;
 	int i;
 
@@ -1156,8 +1158,18 @@ static int goodix_configure_dev(struct goodix_ts_data *ts)
 	ts->input_dev->keycodemax = GOODIX_MAX_KEYS;
 
 	/* Capacitive Windows/Home button on some devices */
+	num_keycodes = device_property_count_u32(&ts->client->dev, "linux,keycodes");
+	if (num_keycodes > GOODIX_MAX_KEYS)
+		num_keycodes = GOODIX_MAX_KEYS;
+	if (num_keycodes > 0 &&
+	    device_property_read_u32_array(&ts->client->dev, "linux,keycodes",
+					   keycodes, num_keycodes))
+		num_keycodes = 0;
+
 	for (i = 0; i < GOODIX_MAX_KEYS; ++i) {
-		if (i == 0)
+		if (num_keycodes > 0)
+			ts->keymap[i] = i < num_keycodes ? keycodes[i] : KEY_RESERVED;
+		else if (i == 0)
 			ts->keymap[i] = KEY_LEFTMETA;
 		else
 			ts->keymap[i] = KEY_F1 + (i - 1);

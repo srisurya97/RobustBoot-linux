@@ -21,6 +21,7 @@
 #include <linux/interrupt.h>
 #include <linux/input.h>
 #include <linux/input/mt.h>
+#include <linux/input/touch-overlay.h>
 #include <linux/input/touchscreen.h>
 #include <linux/irq.h>
 #include <linux/kernel.h>
@@ -109,6 +110,7 @@ struct edt_ft5x06_ts_data {
 	struct i2c_client *client;
 	struct input_dev *input;
 	struct touchscreen_properties prop;
+	struct list_head overlay;	/* keys beside the screen, touches to the chip */
 	u16 num_x;
 	u16 num_y;
 	struct regulator *vcc;
@@ -334,11 +336,27 @@ static irqreturn_t edt_ft5x06_ts_isr(int irq, void *dev_id)
 		if (id >= tsdata->max_support_points)
 			continue;
 
+		/* a finger that slides from the screen onto a key stays a touch */
+		if (type != TOUCH_EVENT_UP && !list_empty(&tsdata->overlay) &&
+		    !input_mt_is_active(&tsdata->input->mt->slots[id])) {
+			struct input_mt_pos pos = { .x = x, .y = y };
+
+			if (touch_overlay_process_contact(&tsdata->overlay,
+							  tsdata->input, &pos, id))
+				continue;
+		}
+
 		input_mt_slot(tsdata->input, id);
 		if (input_mt_report_slot_state(tsdata->input, MT_TOOL_FINGER,
 					       type != TOUCH_EVENT_UP))
 			touchscreen_report_pos(tsdata->input, &tsdata->prop,
 					       x, y, true);
+	}
+
+	if (!list_empty(&tsdata->overlay)) {
+		/* lets go of keys nobody touches any more */
+		touch_overlay_sync_frame(&tsdata->overlay, tsdata->input);
+		tsdata->input->mt->frame++;
 	}
 
 	input_mt_report_pointer_emulation(tsdata->input, true);
@@ -1303,6 +1321,11 @@ static int edt_ft5x06_ts_probe(struct i2c_client *client)
 			     0, tsdata->num_y * 64 - 1, 0, 0);
 
 	touchscreen_parse_properties(input, true, &tsdata->prop);
+
+	INIT_LIST_HEAD(&tsdata->overlay);
+	error = touch_overlay_map(&tsdata->overlay, input);
+	if (error)
+		return dev_err_probe(&client->dev, error, "touch-overlay\n");
 
 	error = input_mt_init_slots(input, tsdata->max_support_points,
 				    INPUT_MT_DIRECT);
