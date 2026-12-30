@@ -1,0 +1,64 @@
+// SPDX-License-Identifier: BSD-3-Clause
+/*
+ * RobustBoot (recovery and boot menu), started by the phone's own bootloader:
+ * draws into the bootloader's framebuffer; of the other processors only Wi-Fi's runs.
+ */
+
+/ {
+	/* Android's Keymaster, to open /data; the crypto engine is TrustZone's */
+	qseecom {
+		compatible = "robustboot,qseecom";
+		clocks = <&gcc GCC_CRYPTO_CLK>, <&gcc GCC_CRYPTO_AHB_CLK>,
+			 <&gcc GCC_CRYPTO_AXI_CLK>;
+		clock-names = "core", "iface", "bus";
+		assigned-clocks = <&gcc CRYPTO_CLK_SRC>;
+		assigned-clock-rates = <100000000>;
+	};
+
+	reserved-memory {
+		/* same place and sizes as the Android 4.19 kernel: each can read the other's log */
+		ramoops@b0000000 {
+			compatible = "ramoops";
+			reg = <0x0 0xb0000000 0x0 0x800000>;
+			record-size = <0x200000>;
+			console-size = <0x200000>;
+			pmsg-size = <0x200000>;
+		};
+	};
+};
+
+/*
+ * The bootloader's picture stays: what it needs is named here and in the
+ * phone's own tree, so that everything else can go off when nobody uses it.
+ */
+&framebuffer0 {
+	/* the DSI controller and its PHY; the panel's logic */
+	vdda-supply = <&pm8937_l2>;
+	vddio-supply = <&pm8937_l6>;
+	status = "okay";
+};
+
+/* a whole system's: off, and their memory free (their drivers are not in this kernel either) */
+&adsp { status = "disabled"; };
+&adsp_mem { status = "disabled"; };
+&apr { status = "disabled"; };
+&camss { status = "disabled"; };
+&cci { status = "disabled"; };
+&gps_mem { status = "disabled"; };
+&lpass_codec { status = "disabled"; };
+&mba_mem { status = "disabled"; };
+&mdss { status = "disabled"; };
+&mdss_dsi0 { status = "disabled"; };
+&mdss_dsi0_phy { status = "disabled"; };
+&memshare { status = "disabled"; };
+&modem { status = "disabled"; };
+&mpss_mem { status = "disabled"; };
+&sound { status = "disabled"; };
+&venus { status = "disabled"; };
+&venus_mem { status = "disabled"; };
+&wcd_codec { status = "disabled"; };
+
+/* its warning, a second before the reset: the kernel then writes what it was doing to ramoops */
+&{/soc@0/watchdog@b017000} {
+	interrupts = <GIC_SPI 3 IRQ_TYPE_EDGE_RISING>;
+};

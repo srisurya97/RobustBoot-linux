@@ -1,0 +1,23 @@
+// SPDX-License-Identifier: BSD-3-Clause
+/*
+ * RobustBoot on the Redmi Note 5A and Note 5A Prime.
+ */
+
+/ {
+	/* the bootloader chooses the tree by these, as in the Android kernel's */
+	qcom,pmic-id = <0x10019 0x0 0x0 0x0>;
+};
+
+/* the panel's two voltages, switched on by the bootloader */
+&enn_vreg {
+	regulator-boot-on;
+};
+
+&enp_vreg {
+	regulator-boot-on;
+};
+
+&framebuffer0 {
+	avdd-supply = <&enp_vreg>;
+	avee-supply = <&enn_vreg>;
+};

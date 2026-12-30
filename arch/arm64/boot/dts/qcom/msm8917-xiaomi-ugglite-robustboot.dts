@@ -1,0 +1,9 @@
+// SPDX-License-Identifier: BSD-3-Clause
+#include "msm8917-xiaomi-ugglite.dts"
+#include "msm8917-robustboot.dtsi"
+#include "msm8917-xiaomi-ulysse-robustboot.dtsi"
+
+/* its IOMMU's driver is not in RobustBoot's kernel, and nothing uses it there */
+&gpu { status = "disabled"; };
+&bam_dmux { status = "disabled"; };
+&bam_dmux_dma { status = "disabled"; };

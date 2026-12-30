@@ -153,6 +153,7 @@ static struct platform_driver qcom_of_hw_prober_driver = {
 
 static const char * const machines[] __initconst = {
 	"xiaomi,ugg",
+	"xiaomi,ugglite",
 	NULL
 };
 

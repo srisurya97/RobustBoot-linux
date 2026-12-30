@@ -1,0 +1,33 @@
+// SPDX-License-Identifier: BSD-3-Clause
+/*
+ * After msm8917-xiaomi-ugglite.dts of github.com/msm89x7-mainline/linux.
+ * Copyright (c) 2023, Barnabas Czeman
+ */
+
+/dts-v1/;
+
+#include "msm8917.dtsi"
+
+/* the vendor's charge current for this one */
+#define CHARGE_CURRENT_UA 1000000
+
+#include "msm8917-xiaomi-ulysse.dtsi"
+
+/ {
+	model = "Xiaomi Redmi Note 5A (ugglite)";
+	compatible = "xiaomi,ugglite", "qcom,msm8917";
+
+	qcom,msm-id = <QCOM_ID_MSM8917 0>;
+};
+
+&bam_dmux {
+	status = "okay";
+};
+
+&bam_dmux_dma {
+	status = "okay";
+};
+
+&mpss_mem {
+	reg = <0x0 0x86800000 0x0 0x5500000>;
+};
