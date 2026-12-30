@@ -16,7 +16,11 @@
 #include <linux/moduleparam.h>
 #include <linux/slab.h>
 #include <linux/acpi.h>
+#include <linux/extcon.h>
 #include <linux/extcon-provider.h>
+#include <linux/pm_wakeup.h>
+#include <linux/property.h>
+#include <linux/workqueue.h>
 
 #define BQ256XX_MANUFACTURER "Texas Instruments"
 
@@ -75,6 +79,10 @@
 
 #define BQ256XX_CHG_CONFIG_MASK		BIT(4)
 #define BQ256XX_CHG_CONFIG_BIT_SHIFT	4
+#define BQ256XX_OTG_CONFIG_MASK		BIT(5)
+#define BQ256XX_BOOST_LIM_1A2		BIT(7)	/* in the charge current's register */
+#define BQ256XX_BOOSTV_MASK		GENMASK(5, 4)
+#define BQ256XX_BOOSTV_5V0		BIT(4)
 
 #define BQ256XX_ITERM_MASK		GENMASK(3, 0)
 #define BQ256XX_ITERM_STEP_uA		60000
@@ -206,6 +214,27 @@ enum bq256xx_id {
 };
 
 /**
+ * struct bq256xx_temp_limit - what the battery may get from a temperature on
+ * @temp: in tenths of a degree Celsius
+ * @ua: charge current, 0: no charging
+ * @uv: up to this voltage
+ */
+struct bq256xx_temp_limit {
+	int temp;
+	int ua;
+	int uv;
+};
+
+/* the row in force: one of the table's, or */
+#define BQ256XX_TEMP_BELOW	(-1)	/* colder than the first */
+#define BQ256XX_TEMP_UNKNOWN	(-2)	/* the gauge does not say */
+#define BQ256XX_TEMP_NONE	(-3)	/* not asked yet */
+
+/* temperature unknown: little enough for a cold or a warm battery */
+#define BQ256XX_UNKNOWN_uA	300000
+#define BQ256XX_UNKNOWN_uV	4112000
+
+/**
  * struct bq256xx_device -
  * @client: i2c client structure
  * @regmap: register map structure
@@ -227,6 +256,16 @@ enum bq256xx_id {
  * @chip_info: device variant information
  * @state: device status and faults
  * @watchdog_timer: watchdog timer value in milliseconds
+ *
+ * @limits: charge current and voltage by the battery's temperature
+ * @num_limits: how many rows
+ * @limit: the one in force
+ * @gauge: the power supply that measures the temperature
+ * @temp_work: asks it
+ *
+ * @id_edev: who says that a USB device wants 5 V from us
+ * @id_nb: it calls
+ * @otg_work: switches them
  */
 struct bq256xx_device {
 	struct i2c_client *client;
@@ -249,6 +288,16 @@ struct bq256xx_device {
 	const struct bq256xx_chip_info *chip_info;
 	struct bq256xx_state state;
 	int watchdog_timer;
+
+	struct bq256xx_temp_limit *limits;
+	int num_limits;
+	int limit;
+	struct power_supply *gauge;
+	struct delayed_work temp_work;
+
+	struct extcon_dev *id_edev;
+	struct notifier_block id_nb;
+	struct work_struct otg_work;
 };
 
 /**
@@ -441,7 +490,9 @@ static int bq256xx_get_state(struct bq256xx_device *bq,
 
 	state->vbus_stat = charger_status_0 & BQ256XX_VBUS_STAT_MASK;
 	state->chrg_stat = charger_status_0 & BQ256XX_CHRG_STAT_MASK;
-	state->online = charger_status_0 & BQ256XX_PG_STAT_MASK;
+	/* our own 5 V are not somebody's supply */
+	state->online = (charger_status_0 & BQ256XX_PG_STAT_MASK) &&
+			state->vbus_stat != BQ256XX_VBUS_STAT_USB_OTG;
 
 	state->wdt_fault = charger_status_1 & BQ256XX_WDT_FAULT_MASK;
 	state->bat_fault = charger_status_1 & BQ256XX_BAT_FAULT_MASK;
@@ -1048,6 +1099,11 @@ static int bq256xx_get_charger_property(struct power_supply *psy,
 				break;
 			default:
 				val->intval = POWER_SUPPLY_HEALTH_GOOD;
+				if (bq->num_limits && bq->limit == BQ256XX_TEMP_BELOW)
+					val->intval = POWER_SUPPLY_HEALTH_COLD;
+				else if (bq->num_limits && bq->limit >= 0 &&
+					 !bq->limits[bq->limit].ua)
+					val->intval = POWER_SUPPLY_HEALTH_OVERHEAT;
 				break;
 			}
 		}
@@ -1210,7 +1266,7 @@ static void bq256xx_extcon_update(struct bq256xx_device *bq, bool online)
 
 static int bq256xx_extcon_init(struct bq256xx_device *bq)
 {
-	unsigned int charger_status_0;
+	struct bq256xx_state state;
 	int ret;
 
 	if (!IS_REACHABLE(CONFIG_EXTCON)) {
@@ -1230,15 +1286,262 @@ static int bq256xx_extcon_init(struct bq256xx_device *bq)
 		return ret;
 	}
 
-	ret = regmap_read(bq->regmap, BQ256XX_CHARGER_STATUS_0,
-			  &charger_status_0);
+	mutex_lock(&bq->lock);
+	ret = bq256xx_get_state(bq, &state);
+	/* later changes are measured against this one */
+	if (!ret)
+		bq->state.online = state.online;
+	mutex_unlock(&bq->lock);
 	if (ret) {
 		dev_err(bq->dev, "Failed to read charger status\n");
 		return ret;
 	}
 
-	bq256xx_extcon_update(bq, !!(charger_status_0 & BQ256XX_PG_STAT_MASK));
+	bq256xx_extcon_update(bq, state.online);
 
+	return 0;
+}
+
+static int bq256xx_find_limit(struct bq256xx_device *bq, int temp)
+{
+	int i;
+
+	for (i = bq->num_limits - 1; i >= 0; i--)
+		if (temp >= bq->limits[i].temp)
+			break;
+
+	return i;	/* BQ256XX_TEMP_BELOW when none */
+}
+
+static int bq256xx_limit_ua(struct bq256xx_device *bq, int limit)
+{
+	if (limit >= 0)
+		return bq->limits[limit].ua;
+
+	return limit == BQ256XX_TEMP_BELOW ? 0 : BQ256XX_UNKNOWN_uA;
+}
+
+static int bq256xx_apply_limit(struct bq256xx_device *bq, int limit)
+{
+	int ua = bq256xx_limit_ua(bq, limit);
+	int uv = limit >= 0 ? bq->limits[limit].uv : BQ256XX_UNKNOWN_uV;
+	int ret;
+
+	if (!ua)
+		return bq->chip_info->bq256xx_set_charge_type(bq,
+						POWER_SUPPLY_CHARGE_TYPE_NONE);
+
+	ret = bq->chip_info->bq256xx_set_vbatreg(bq, uv);
+	if (ret)
+		return ret;
+
+	ret = bq->chip_info->bq256xx_set_ichg(bq, ua);
+	if (ret)
+		return ret;
+
+	return bq->chip_info->bq256xx_set_charge_type(bq,
+						POWER_SUPPLY_CHARGE_TYPE_FAST);
+}
+
+/*
+ * Where the battery's thermistor is not on the charger's own pin the charger
+ * charges at any temperature: a lithium battery must not be charged below
+ * freezing or when hot.
+ */
+static void bq256xx_temp_work(struct work_struct *work)
+{
+	struct bq256xx_device *bq = container_of(work, struct bq256xx_device,
+						 temp_work.work);
+	union power_supply_propval temp;
+	struct bq256xx_state state;
+	int limit = BQ256XX_TEMP_UNKNOWN;
+	int ret;
+
+	if (!bq->gauge) {
+		bq->gauge = power_supply_get_by_reference(dev_fwnode(bq->dev),
+							  "robustboot,gauge");
+		if (IS_ERR(bq->gauge))
+			bq->gauge = NULL;
+	}
+
+	if (bq->gauge && !power_supply_get_property(bq->gauge,
+						    POWER_SUPPLY_PROP_TEMP, &temp)) {
+		limit = bq256xx_find_limit(bq, temp.intval);
+		/* down at once; up again only a degree inside the better row */
+		if (bq->limit != BQ256XX_TEMP_NONE &&
+		    bq->limit != BQ256XX_TEMP_UNKNOWN &&
+		    bq256xx_limit_ua(bq, limit) > bq256xx_limit_ua(bq, bq->limit) &&
+		    (bq256xx_find_limit(bq, temp.intval - 10) != limit ||
+		     bq256xx_find_limit(bq, temp.intval + 10) != limit))
+			limit = bq->limit;
+	}
+
+	if (limit != bq->limit) {
+		ret = bq256xx_apply_limit(bq, limit);
+		if (ret) {
+			dev_err_ratelimited(bq->dev, "cannot limit the charging: %d\n", ret);
+		} else {
+			if (limit == BQ256XX_TEMP_UNKNOWN)
+				dev_info(bq->dev, "battery temperature unknown: at most %d mA\n",
+					 BQ256XX_UNKNOWN_uA / 1000);
+			else
+				dev_info(bq->dev, "battery at %d degrees: at most %d mA\n",
+					 temp.intval / 10,
+					 bq256xx_limit_ua(bq, limit) / 1000);
+			bq->limit = limit;
+			power_supply_changed(bq->charger);
+		}
+	}
+
+	mutex_lock(&bq->lock);
+	ret = bq256xx_get_state(bq, &state);
+	mutex_unlock(&bq->lock);
+
+	/* nobody would look while the phone sleeps */
+	if (!ret && state.online)
+		pm_stay_awake(bq->dev);
+	else
+		pm_relax(bq->dev);
+
+	/* plugging in asks at once (the chip's interrupt) */
+	queue_delayed_work(system_power_efficient_wq, &bq->temp_work,
+			   !ret && !state.online && bq->limit != BQ256XX_TEMP_UNKNOWN ?
+			   60 * HZ : bq->limit > 0 ? 15 * HZ : 5 * HZ);
+}
+
+static void bq256xx_temp_stop(void *data)
+{
+	struct bq256xx_device *bq = data;
+
+	cancel_delayed_work_sync(&bq->temp_work);
+	pm_relax(bq->dev);
+	if (bq->gauge)
+		power_supply_put(bq->gauge);
+}
+
+static int bq256xx_temp_init(struct bq256xx_device *bq)
+{
+	static const char * const prop = "robustboot,temperature-limits";
+	int i, n, ret;
+	u32 *v;
+
+	n = device_property_count_u32(bq->dev, prop);
+	if (n <= 0)
+		return 0;
+	if (n % 3)
+		return -EINVAL;
+
+	v = devm_kcalloc(bq->dev, n, sizeof(*v), GFP_KERNEL);
+	bq->limits = devm_kcalloc(bq->dev, n / 3, sizeof(*bq->limits), GFP_KERNEL);
+	if (!v || !bq->limits)
+		return -ENOMEM;
+
+	ret = device_property_read_u32_array(bq->dev, prop, v, n);
+	if (ret)
+		return ret;
+
+	for (i = 0; i < n / 3; i++) {
+		bq->limits[i].temp = v[i * 3] * 10;
+		bq->limits[i].ua = v[i * 3 + 1];
+		bq->limits[i].uv = v[i * 3 + 2];
+		if (i && bq->limits[i].temp <= bq->limits[i - 1].temp)
+			return -EINVAL;
+	}
+	bq->num_limits = n / 3;
+
+	/* until the gauge has been asked */
+	ret = bq256xx_apply_limit(bq, BQ256XX_TEMP_UNKNOWN);
+	if (ret)
+		return ret;
+
+	ret = devm_device_init_wakeup(bq->dev);
+	if (ret)
+		return ret;
+
+	ret = devm_add_action_or_reset(bq->dev, bq256xx_temp_stop, bq);
+	if (ret)
+		return ret;
+
+	queue_delayed_work(system_power_efficient_wq, &bq->temp_work, 0);
+	return 0;
+}
+
+/* 5 V for what is plugged into the phone, as the ID pin says */
+static void bq256xx_otg_work(struct work_struct *work)
+{
+	struct bq256xx_device *bq = container_of(work, struct bq256xx_device, otg_work);
+	bool on = extcon_get_state(bq->id_edev, EXTCON_USB_HOST) > 0;
+	int ret = 0;
+
+	if (on) {
+		ret = regmap_update_bits(bq->regmap, BQ256XX_CHARGER_CONTROL_2,
+					 BQ256XX_BOOSTV_MASK, BQ256XX_BOOSTV_5V0);
+		if (!ret)
+			ret = regmap_update_bits(bq->regmap,
+						 BQ256XX_CHARGE_CURRENT_LIMIT,
+						 BQ256XX_BOOST_LIM_1A2,
+						 BQ256XX_BOOST_LIM_1A2);
+	}
+	if (!ret)
+		ret = regmap_update_bits(bq->regmap, BQ256XX_CHARGER_CONTROL_0,
+					 BQ256XX_OTG_CONFIG_MASK,
+					 on ? BQ256XX_OTG_CONFIG_MASK : 0);
+	if (ret)
+		dev_err(bq->dev, "cannot switch the 5 V for USB: %d\n", ret);
+}
+
+static int bq256xx_otg_notifier(struct notifier_block *nb, unsigned long event,
+				void *data)
+{
+	struct bq256xx_device *bq = container_of(nb, struct bq256xx_device, id_nb);
+
+	queue_work(system_power_efficient_wq, &bq->otg_work);
+	return NOTIFY_OK;
+}
+
+static void bq256xx_otg_stop(void *data)
+{
+	struct bq256xx_device *bq = data;
+
+	cancel_work_sync(&bq->otg_work);
+	regmap_update_bits(bq->regmap, BQ256XX_CHARGER_CONTROL_0,
+			   BQ256XX_OTG_CONFIG_MASK, 0);
+}
+
+static int bq256xx_otg_init(struct bq256xx_device *bq)
+{
+	int ret;
+
+	if (!device_property_present(bq->dev, "extcon"))
+		return 0;
+
+	/* the others have other voltages behind these bits */
+	switch (bq->chip_info->model_id) {
+	case BQ25600:
+	case BQ25600D:
+	case BQ25601:
+	case BQ25601D:
+		break;
+	default:
+		return -EINVAL;
+	}
+
+	bq->id_edev = extcon_get_edev_by_phandle(bq->dev, 0);
+	if (IS_ERR(bq->id_edev))
+		return PTR_ERR(bq->id_edev);
+
+	INIT_WORK(&bq->otg_work, bq256xx_otg_work);
+	ret = devm_add_action(bq->dev, bq256xx_otg_stop, bq);
+	if (ret)
+		return ret;
+
+	bq->id_nb.notifier_call = bq256xx_otg_notifier;
+	ret = devm_extcon_register_notifier(bq->dev, bq->id_edev, EXTCON_USB_HOST,
+					    &bq->id_nb);
+	if (ret)
+		return ret;
+
+	queue_work(system_power_efficient_wq, &bq->otg_work);
 	return 0;
 }
 
@@ -1260,6 +1563,8 @@ static irqreturn_t bq256xx_irq_handler_thread(int irq, void *private)
 
 	case CHANGED_VBUS:
 		bq256xx_extcon_update(bq, state.online);
+		if (bq->num_limits)
+			mod_delayed_work(system_power_efficient_wq, &bq->temp_work, 0);
 		fallthrough;
 	case CHANGED_OTHER:
 		mutex_lock(&bq->lock);
@@ -1796,6 +2101,8 @@ static int bq256xx_probe(struct i2c_client *client)
 	}
 
 	INIT_WORK(&bq->usb_work, bq256xx_usb_work);
+	INIT_DELAYED_WORK(&bq->temp_work, bq256xx_temp_work);
+	bq->limit = BQ256XX_TEMP_NONE;
 	bq->usb_nb.notifier_call = bq256xx_usb_notifier;
 
 	/* OTG reporting */
@@ -1841,7 +2148,15 @@ static int bq256xx_probe(struct i2c_client *client)
 		return ret;
 	}
 
-	return ret;
+	ret = bq256xx_temp_init(bq);
+	if (ret)
+		return dev_err_probe(dev, ret, "charging by temperature\n");
+
+	ret = bq256xx_otg_init(bq);
+	if (ret)
+		return dev_err_probe(dev, ret, "supply for USB devices\n");
+
+	return 0;
 }
 
 static const struct i2c_device_id bq256xx_i2c_ids[] = {
