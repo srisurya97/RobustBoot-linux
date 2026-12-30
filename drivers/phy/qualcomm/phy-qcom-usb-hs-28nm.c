@@ -6,9 +6,14 @@
 
 #include <linux/clk.h>
 #include <linux/delay.h>
+#include <linux/devm-helpers.h>
+#include <linux/extcon.h>
+#include <linux/extcon-provider.h>
+#include <linux/interrupt.h>
 #include <linux/io.h>
 #include <linux/kernel.h>
 #include <linux/module.h>
+#include <linux/mutex.h>
 #include <linux/of.h>
 #include <linux/of_graph.h>
 #include <linux/phy/phy.h>
@@ -16,13 +21,19 @@
 #include <linux/regulator/consumer.h>
 #include <linux/reset.h>
 #include <linux/slab.h>
+#include <linux/workqueue.h>
 
 /* PHY register and bit definitions */
+#define PHY_INTR_SRC_STATUS		0x05c
+#define ID_GROUND			BIT(7)
 #define PHY_CTRL_COMMON0		0x078
 #define SIDDQ				BIT(2)
 #define PHY_IRQ_CMD			0x0d0
 #define PHY_INTR_MASK0			0x0d4
+#define PHY_INTR_MASK1			0x0d8
 #define PHY_INTR_CLEAR0			0x0dc
+#define PHY_INTR_CLEAR1			0x0e0
+#define ID_RISE_FALL_MASK		0x03
 #define DPDM_MASK			0x1e
 #define DP_1_0				BIT(4)
 #define DP_0_1				BIT(3)
@@ -63,7 +74,22 @@ struct hsphy_priv {
 	struct regulator_bulk_data vregs[VREG_NUM];
 	const struct hsphy_data *data;
 	enum phy_mode mode;
+
+	/* the ID pin, where the board connects it to the PHY and to nothing else */
+	struct device *dev;
+	int id_irq;
+	struct extcon_dev *id_edev;
+	struct delayed_work id_work;
+	struct mutex id_lock;	/* the registers are reachable while powered */
+	bool powered;
 };
+
+static const unsigned int qcom_snps_hsphy_id_cable[] = {
+	EXTCON_USB_HOST,
+	EXTCON_NONE,
+};
+
+#define ID_DEBOUNCE	msecs_to_jiffies(50)
 
 static int qcom_snps_hsphy_set_mode(struct phy *phy, enum phy_mode mode,
 				    int submode)
@@ -152,6 +178,121 @@ static void qcom_snps_hsphy_exit_retention(struct hsphy_priv *priv)
 	writeb(val, priv->base + PHY_CTRL_COMMON0);
 }
 
+static bool qcom_snps_hsphy_id_grounded(struct hsphy_priv *priv)
+{
+	writeb(ID_RISE_FALL_MASK, priv->base + PHY_INTR_CLEAR1);
+	writeb(0x1, priv->base + PHY_IRQ_CMD);
+	usleep_range(200, 220);
+	writeb(0x0, priv->base + PHY_IRQ_CMD);
+
+	return readb(priv->base + PHY_INTR_SRC_STATUS) & ID_GROUND;
+}
+
+/*
+ * Does somebody else give the 5 V? The charger knows. Asked only here and not when
+ * probing: USB must work without the charger's driver, it is the way in for repairs.
+ */
+static int qcom_snps_hsphy_vbus(struct hsphy_priv *priv)
+{
+	struct device_node *np __free(device_node) =
+		of_parse_phandle(priv->dev->of_node, "robustboot,vbus-extcon", 0);
+	struct extcon_dev *edev;
+
+	if (!np)
+		return 0;
+
+	edev = extcon_find_edev_by_node(np);
+	if (IS_ERR(edev))
+		return PTR_ERR(edev);
+
+	return extcon_get_state(edev, EXTCON_USB);
+}
+
+static void qcom_snps_hsphy_id_work(struct work_struct *work)
+{
+	struct hsphy_priv *priv = container_of(work, struct hsphy_priv, id_work.work);
+	bool host = extcon_get_state(priv->id_edev, EXTCON_USB_HOST) > 0;
+	bool ground;
+	int vbus;
+
+	scoped_guard(mutex, &priv->id_lock) {
+		/* changing its role: asked again when it is on */
+		if (!priv->powered)
+			return;
+		ground = qcom_snps_hsphy_id_grounded(priv);
+	}
+
+	if (ground && !host) {
+		vbus = qcom_snps_hsphy_vbus(priv);
+		if (vbus > 0) {
+			/* a computer or a charger: no host then */
+			dev_info(priv->dev, "ID grounded, but there is VBUS: no host\n");
+			return;
+		}
+		if (vbus < 0) {
+			/* its driver is not there yet */
+			mod_delayed_work(system_freezable_wq, &priv->id_work, 5 * HZ);
+			return;
+		}
+	}
+
+	if (ground != host)
+		extcon_set_state_sync(priv->id_edev, EXTCON_USB_HOST, ground);
+}
+
+static irqreturn_t qcom_snps_hsphy_id_irq(int irq, void *data)
+{
+	struct hsphy_priv *priv = data;
+
+	mod_delayed_work(system_freezable_wq, &priv->id_work, ID_DEBOUNCE);
+	return IRQ_HANDLED;
+}
+
+static void qcom_snps_hsphy_id_on(struct hsphy_priv *priv, bool on)
+{
+	if (!priv->id_edev)
+		return;
+
+	scoped_guard(mutex, &priv->id_lock) {
+		priv->powered = on;
+		if (on)
+			writeb(readb(priv->base + PHY_INTR_MASK1) | ID_RISE_FALL_MASK,
+			       priv->base + PHY_INTR_MASK1);
+	}
+
+	if (on)
+		mod_delayed_work(system_freezable_wq, &priv->id_work, ID_DEBOUNCE);
+}
+
+static int qcom_snps_hsphy_id_init(struct device *dev, struct hsphy_priv *priv)
+{
+	int ret;
+
+	priv->dev = dev;
+	priv->id_irq = platform_get_irq_byname_optional(to_platform_device(dev), "id");
+	if (priv->id_irq < 0)
+		return priv->id_irq == -EPROBE_DEFER ? -EPROBE_DEFER : 0;
+
+	ret = devm_mutex_init(dev, &priv->id_lock);
+	if (ret)
+		return ret;
+
+	priv->id_edev = devm_extcon_dev_allocate(dev, qcom_snps_hsphy_id_cable);
+	if (IS_ERR(priv->id_edev))
+		return PTR_ERR(priv->id_edev);
+
+	ret = devm_extcon_dev_register(dev, priv->id_edev);
+	if (ret)
+		return ret;
+
+	ret = devm_delayed_work_autocancel(dev, &priv->id_work, qcom_snps_hsphy_id_work);
+	if (ret)
+		return ret;
+
+	return devm_request_irq(dev, priv->id_irq, qcom_snps_hsphy_id_irq, 0,
+				"usb-phy-id", priv);
+}
+
 static int qcom_snps_hsphy_power_on(struct phy *phy)
 {
 	struct hsphy_priv *priv = phy_get_drvdata(phy);
@@ -163,6 +304,7 @@ static int qcom_snps_hsphy_power_on(struct phy *phy)
 
 	qcom_snps_hsphy_disable_hv_interrupts(priv);
 	qcom_snps_hsphy_exit_retention(priv);
+	qcom_snps_hsphy_id_on(priv, true);
 
 	return 0;
 }
@@ -171,6 +313,7 @@ static int qcom_snps_hsphy_power_off(struct phy *phy)
 {
 	struct hsphy_priv *priv = phy_get_drvdata(phy);
 
+	qcom_snps_hsphy_id_on(priv, false);
 	qcom_snps_hsphy_enter_retention(priv);
 	qcom_snps_hsphy_enable_hv_interrupts(priv);
 	regulator_bulk_disable(VREG_NUM, priv->vregs);
@@ -350,6 +493,10 @@ static int qcom_snps_hsphy_probe(struct platform_device *pdev)
 
 	/* Get device match data */
 	priv->data = device_get_match_data(dev);
+
+	ret = qcom_snps_hsphy_id_init(dev, priv);
+	if (ret)
+		return ret;
 
 	phy = devm_phy_create(dev, dev->of_node, &qcom_snps_hsphy_ops);
 	if (IS_ERR(phy))
