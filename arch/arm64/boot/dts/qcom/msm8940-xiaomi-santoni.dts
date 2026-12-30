@@ -124,6 +124,14 @@
 		regulator-boot-on;
 	};
 
+	/* the infrared LED: remote control */
+	irled {
+		compatible = "gpio-ir-tx";
+		gpios = <&tlmm 45 GPIO_ACTIVE_HIGH>;
+		pinctrl-0 = <&ir_default>;
+		pinctrl-names = "default";
+	};
+
 	gpio-keys {
 		compatible = "gpio-keys";
 
@@ -218,6 +226,36 @@
 		touchscreen-size-y = <1280>;
 
 		status = "okay";
+
+		/* the three keys below the screen, reported as touches at y = 2000 */
+		touch-overlay {
+			key-menu {
+				label = "Menu";
+				x-origin = <30>;
+				y-origin = <1900>;
+				x-size = <220>;
+				y-size = <200>;
+				linux,code = <KEY_MENU>;
+			};
+
+			key-home {
+				label = "Home";
+				x-origin = <250>;
+				y-origin = <1900>;
+				x-size = <220>;
+				y-size = <200>;
+				linux,code = <KEY_HOMEPAGE>;
+			};
+
+			key-back {
+				label = "Back";
+				x-origin = <470>;
+				y-origin = <1900>;
+				x-size = <220>;
+				y-size = <200>;
+				linux,code = <KEY_BACK>;
+			};
+		};
 	};
 };
 
@@ -719,6 +757,14 @@
 		function = "gpio";
 		drive-strength = <2>;
 		bias-pull-down;
+		output-low;
+	};
+
+	ir_default: ir-default-state {
+		pins = "gpio45";
+		function = "gpio";
+		drive-strength = <8>;
+		bias-disable;
 		output-low;
 	};
 
