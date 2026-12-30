@@ -6,10 +6,10 @@
    + our changes            what these phones still needed, and what RobustBoot and Android's encryption need
         │
         ├── RobustBoot's configuration (in the RobustBoot repository)     small; draws on the bootloader's picture
-        │      device trees msm8940-xiaomi-{santoni,ugg}-robustboot
+        │      device trees msm8940-xiaomi-{santoni,ugg}-robustboot, msm8917-xiaomi-ugglite-robustboot
         │
         └── santoni_defconfig + pmos.config + santoni.config (here)       a whole system: display, graphics, sound, cameras, modem
-               device trees msm8940-xiaomi-{santoni,ugg}
+               device trees msm8940-xiaomi-{santoni,ugg}, msm8917-xiaomi-ugglite (ugg and ugglite share msm8917-xiaomi-ulysse.dtsi)
 ```
 One source, two configurations. The bootloader gets kernel and device trees as one file (`Image.gz-dtb`) and picks the tree by the board's number.
 

@@ -5,7 +5,7 @@ Everything here stands on Linux, by Linus Torvalds and the Linux developers (the
 | Part | By |
 |---|---|
 | support for MSM8917, MSM8937, MSM8940 beyond Linux 7.4: display, graphics, sound, sensors, modem, IPA, panels | [msm89x7-mainline](https://github.com/msm89x7-mainline/linux) |
-| `msm8940.dtsi`, santoni's and ugg's device trees | Dang Huynh, Barnabas Czeman |
+| `msm8940.dtsi`, santoni's, ugg's and ugglite's device trees, the additions to `msm8917.dtsi` (msm89x7-mainline) | Dang Huynh, Barnabas Czeman |
 | charger (`qcom-smbchg`), PMIC register helpers | Yassine Oudjana, Alejandro Tafalla, Vladimir Lypak, Barnabas Czeman |
 | fuel gauge (`pmi8994_fg`) | Casey Connolly, Joel Selvaraj, Yassine Oudjana, Barnabas Czeman |
 | dummy USB extcon | Minecrell |

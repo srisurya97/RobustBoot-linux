@@ -25,6 +25,23 @@ Linux 7.4 with this repository's drivers, tried on one phone up to 2026-12-27: w
 
 What is open: [TODO.md](TODO.md).
 
+## Redmi Note 5A Prime (ugg) and Redmi Note 5A (ugglite)
+Nobody has started the full kernel on them. ugg runs RobustBoot's kernel at testers' (screen, touch, adb, Wi-Fi). "Built" is: from the maker's
+kernel and compiled, not tried.
+
+| Part | ugg | ugglite |
+|---|---|---|
+| start, screen as the bootloader left it, touch (both chips), adb | works | built |
+| display's own driver, 3 panels; graphics (Adreno 505 / 308) | built | built |
+| keys below the screen | built | built |
+| charging by the battery's temperature, up to 2 A / 1 A | built | built |
+| USB host with an adapter, 5 V from the charger chip | built | built |
+| Wi-Fi, Bluetooth, sound, modem, video chip, sensors | built | built |
+| rear camera S5K3L8, torch | built | built |
+| front camera | S5K3P8SP: driver there, its address not known | S5K5E8: no driver for Linux |
+| other rear cameras (OV13855, OV16885) | no driver for Linux | no driver for Linux |
+| fingerprint | needs a closed library | not in the phone |
+
 ## Not faults of the kernel
 The small system's limits: the hardware watchdog restarts the phone when its init does not run in time (`watchdog.open_timeout=`) or stops; it restarts by
 itself when nobody reaches it (`santoni.minutes=`); a panic restarts after 10 s. Before a restart is called a fault, the kept log (ramoops) must
